@@ -2,6 +2,7 @@
 
 pub mod cmd;
 pub mod config;
+pub mod envfile;
 pub mod execute;
 pub mod model;
 pub mod output;
