@@ -1,6 +1,6 @@
 //! `progenes db delete`: delete the Neon branch of the current git branch.
 //!
-//! Refused on a production branch (`main`, the default branch) and on a Neon
+//! Refused on `main` and the default git branch, and on a Neon
 //! branch that is default, protected or named `main`. The branch is looked
 //! up by name, then deleted **by ID** (retried while the project is locked).
 
@@ -103,19 +103,18 @@ pub fn delete(
 ///
 /// # Errors
 ///
-/// `refused` on a production git branch or an undeletable Neon branch;
+/// `refused` on `main` or the default git branch, or on an undeletable Neon branch;
 /// `neon` when the list cannot be read.
 pub fn target(
     ctx: &Context<'_>,
     project: &str,
     current: &CurrentBranch,
 ) -> Result<(String, Option<NeonBranch>), Failure> {
-    if current.production {
+    if current.refuses_db_changes() {
         return Err(Failure::new(
             "refused",
             format!(
-                "refusing to touch the database of {}: it is the production branch \
-                 (main or the default branch), its database comes from Vercel",
+                "refusing to touch the database of {}: it is main or the default branch",
                 current.name
             ),
         ));

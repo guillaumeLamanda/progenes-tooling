@@ -43,7 +43,7 @@ Examples for each command: `progenes <command> <subcommand> --help`.
 | `confirmation_required` | 2 | Missing or wrong `--yes`/`--confirm`. Extra: `confirmation`, `risks`. Nothing runs. |
 | `config` | 1 | `NEON_PROJECT_ID` not set |
 | `git`, `neon`, `vercel`, `connection_string`, `env_file`, `output` | 1 | The named tool or step failed |
-| `detached_head`, `refused`, `not_found` | 1 | `db sync/delete/reset` on a detached HEAD, a production branch, a missing branch |
+| `detached_head`, `refused`, `not_found` | 1 | `db sync/delete/reset` on a detached HEAD, `main` or the default branch (`delete`/`reset`), a missing branch |
 | `not_a_git_repository`, `git_failed`, `config_dir_unknown`, `invalid_miserc`, `invalid_path`, `io` | 1 | `worktree ceiling` |
 | `error` | 1 | Anything else |
 
@@ -165,11 +165,11 @@ They never prompt and have no confirmation. With `--json`:
 
 | Command | Document |
 |---|---|
-| `db sync [--dry-run]` | `{"dry_run", "git_branch", "source", "neon_branch", "env_file", "env_file_created", "keys", "connection"}` |
-| `db status` | `{"git_branch", "production", "source", "neon_branch", "exists", "branch"}` |
+| `db sync [--dry-run]` | `{"dry_run", "git_branch", "source", "neon_branch", "env_file", "env_file_created", "keys", "connection"}`; `source` is `vercel` (`vc env pull`) on `main` only, `neon` on any other branch, the default branch included |
+| `db status` | `{"git_branch", "production", "source", "neon_branch", "exists", "branch"}`; `production` is `true` (and `source` `vercel`) on `main` only |
 | `db list` | `{"project_id", "branches": [...]}` |
-| `db delete [--dry-run]` | `{"dry_run", "git_branch", "neon_branch", "branch", "deleted"}`; refused on production (`refused`), missing branch (`not_found`) |
-| `db reset [--dry-run]` | `{"dry_run", "git_branch", "deleted", "sync": {...}}`; refused on production |
+| `db delete [--dry-run]` | `{"dry_run", "git_branch", "neon_branch", "branch", "deleted"}`; refused on `main` and the default branch (`refused`), missing branch (`not_found`) |
+| `db reset [--dry-run]` | `{"dry_run", "git_branch", "deleted", "sync": {...}}`; refused on `main` and the default branch |
 | `worktree ceiling [--dry-run]` | `{"miserc", "entry", "changed", "dry_run"?}` |
 
 No secret (password, connection string) is ever printed.

@@ -1,7 +1,7 @@
 //! `progenes db sync` (alias `mise run db`): point the env file at the
 //! database of the current git branch.
 //!
-//! Production branch (`main` or the default branch): `vc env pull <file> --yes`.
+//! On `main` (exactly; not another default branch): `vc env pull <file> --yes`.
 //! Any other branch: reuse or create the Neon branch `DB_BRANCH_PREFIX + branch`
 //! (from `NEON_PARENT_BRANCH`), read its pooled and direct connection strings
 //! and write the 12 keys of [`ENV_KEYS`] into `DB_ENV_FILE` (created from
@@ -28,7 +28,7 @@ Examples:
   progenes db sync --dry-run --json   # what would be done, as JSON
   progenes db sync --json             # report: branch, env file, keys written
 
-On main (or the default branch) the env file is pulled from Vercel instead.
+On main the env file is pulled from Vercel instead (any other default branch gets a Neon branch).
 Never prompts. Exit codes: 0 done, 1 error, 2 invalid usage (with --json: {\"error\": {...}} on stdout).
 See cli/AGENTS.md.";
 
@@ -255,7 +255,7 @@ pub fn sync(
     sleep: &Sleeper<'_>,
 ) -> Result<SyncReport, Failure> {
     let env_file = ctx.config.db_env_file.clone();
-    if current.production {
+    if current.uses_vercel_env() {
         return pull_from_vercel(ctx, current, env_file, dry_run);
     }
     let runner = ctx.runner;

@@ -35,10 +35,10 @@ NEON_PROJECT_ID = "…"          # required by db:*
 |---|---|---|
 | `worktree:cleanup` | `progenes worktree cleanup` | Select worktrees in a TUI and remove them with their local and Neon branches |
 | `worktree:ceiling` | `progenes worktree ceiling` | Stop worktrees under `.worktrees/` from loading the main checkout's mise config |
-| `db:sync` (alias `db`) | `progenes db sync` | Point the env file at the database of the current git branch (Neon branch, or Vercel on the default branch) |
+| `db:sync` (alias `db`) | `progenes db sync` | Point the env file at the database of the current git branch (Neon branch, or Vercel on `main`) |
 | `db:status` | `progenes db status` | Show the database of the current git branch |
 | `db:list` | `progenes db list` | List the Neon branches of the project |
-| `db:delete` | `progenes db delete` | Delete the Neon branch of the current git branch (refused on production) |
+| `db:delete` | `progenes db delete` | Delete the Neon branch of the current git branch (refused on `main` and the default branch) |
 | `db:reset` | `progenes db reset` | Delete (if present) and recreate the Neon branch of the current git branch |
 | `db:cleanup` (alias `db:delete-archived`) | `progenes db cleanup` | Select Neon branches in a TUI, cross-checked with git branches, worktrees and PRs, and delete them |
 | `setup` | | `mise install`, `hk install --mise`, `worktree:ceiling`, check Neon and Vercel authentication |
@@ -164,7 +164,6 @@ fail with exit code 2 instead of opening the TUI. mise prints its own lines on s
 - The tasks need the `progenes` binary, installed by mise from this repository's releases (see
   Installation): GitHub must be reachable the first time a task runs. Drop `fzf` and, unless the
   project uses them elsewhere, `jq` from `[tools]`.
-- `db:sync` pulls from Vercel on the default branch (`main` or `origin/HEAD`), not only on `main`.
 - `worktree:ceiling` fails outside a Git repository instead of printing a warning; it now edits
   multi-line `ceiling_paths` arrays.
 - `mise-tasks/db/_neon.sh` is gone: a project that sourced it must stop.

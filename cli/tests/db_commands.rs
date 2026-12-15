@@ -320,22 +320,58 @@ fn sync_reuses_an_existing_branch_and_edits_the_env_file_in_place() {
 }
 
 #[test]
-fn sync_on_main_or_the_default_branch_pulls_from_vercel() {
-    for (branch, default) in [("main", None), ("develop", Some("develop"))] {
-        let env = Env::new(Some(branch));
-        env.origin_head(default);
-        env.fake
-            .on(["vc", "env", "pull", ".env.local", "--yes"], Output::ok(""));
-        let run = env.run(&["progenes", "db", "sync"]);
-        assert_eq!(run.ok(), Status::Success);
-        assert_eq!(run.out, "✓ .env.local updated from Vercel\n");
-        assert_eq!(env.neon_calls(), NONE);
-        assert_eq!(
-            env.fake.calls().last().unwrap().get_current_dir(),
-            Some(env.cwd())
-        );
-        env.fake.assert_no_unexpected();
-    }
+fn sync_on_main_pulls_from_vercel() {
+    let env = Env::new(Some("main"));
+    env.fake
+        .on(["vc", "env", "pull", ".env.local", "--yes"], Output::ok(""));
+    let run = env.run(&["progenes", "db", "sync"]);
+    assert_eq!(run.ok(), Status::Success);
+    assert_eq!(run.out, "✓ .env.local updated from Vercel\n");
+    assert_eq!(env.neon_calls(), NONE);
+    assert_eq!(
+        env.fake.calls().last().unwrap().get_current_dir(),
+        Some(env.cwd())
+    );
+    env.fake.assert_no_unexpected();
+}
+
+#[test]
+fn sync_on_a_default_branch_other_than_main_uses_a_neon_branch() {
+    // Created when missing.
+    let env = Env::new(Some("develop"));
+    env.origin_head(Some("develop"));
+    env.neon_list(&serde_json::json!([main_branch()]));
+    env.create("preview/develop", created("br-dev", "preview/develop"));
+    env.connection_strings("preview/develop");
+    let doc = env.run(&["progenes", "db", "sync", "--json"]).json();
+    assert_eq!(doc["source"], "neon");
+    assert_eq!(doc["neon_branch"]["name"], "preview/develop");
+    assert_eq!(doc["neon_branch"]["action"], "create");
+    assert!(
+        env.read(".env.local")
+            .contains(&format!("DATABASE_URL=\"{POOLED}\""))
+    );
+    assert_eq!(
+        env.mutations(),
+        [
+            "neon branches create --project-id proj --name preview/develop --parent main --output json"
+        ]
+    );
+    env.fake.assert_no_unexpected();
+
+    // Reused when present.
+    let env = Env::new(Some("develop"));
+    env.origin_head(Some("develop"));
+    env.neon_list(&serde_json::json!([
+        main_branch(),
+        branch("br-dev", "preview/develop")
+    ]));
+    env.connection_strings("preview/develop");
+    let doc = env.run(&["progenes", "db", "sync", "--json"]).json();
+    assert_eq!(doc["source"], "neon");
+    assert_eq!(doc["neon_branch"]["action"], "reuse");
+    assert_eq!(env.mutations(), NONE);
+    env.fake.assert_no_unexpected();
 }
 
 #[test]
@@ -505,6 +541,25 @@ fn status_reports_exists_missing_and_production() {
     assert_eq!(doc["exists"], Value::Null);
     assert_eq!(env.neon_calls(), NONE);
     env.fake.assert_no_unexpected();
+
+    // A default branch other than main has a Neon branch.
+    let env = Env::new(Some("develop"));
+    env.origin_head(Some("develop"));
+    env.neon_list(&serde_json::json!([
+        main_branch(),
+        branch("br-dev", "preview/develop")
+    ]));
+    let run = env.run(&["progenes", "db", "status"]);
+    assert_eq!(
+        run.out,
+        "Git branch: develop\nNeon branch: preview/develop\nStatus: exists (br-dev, ready)\n"
+    );
+    let doc = env.run(&["progenes", "db", "status", "--json"]).json();
+    assert_eq!(doc["production"], false);
+    assert_eq!(doc["source"], "neon");
+    assert_eq!(doc["neon_branch"], "preview/develop");
+    assert_eq!(env.mutations(), NONE);
+    env.fake.assert_no_unexpected();
 }
 
 // ---------------------------------------------------------------- list
@@ -601,19 +656,22 @@ fn delete_dry_run_does_not_delete() {
 }
 
 #[test]
-fn delete_refuses_production_branches_and_protected_neon_branches() {
-    for (branch_name, default) in [("main", None), ("trunk", Some("trunk"))] {
+fn delete_and_reset_refuse_main_the_default_branch_and_protected_neon_branches() {
+    for (branch_name, default) in [("main", None), ("develop", Some("develop"))] {
         let env = Env::new(Some(branch_name));
         env.origin_head(default);
         let run = env.run(&["progenes", "db", "delete", "--json"]);
         assert_eq!(run.error_kind(), "refused");
+        let run = env.run(&["progenes", "db", "reset", "--json"]);
+        assert_eq!(run.error_kind(), "refused");
         assert_eq!(env.neon_calls(), NONE);
+        assert_eq!(env.mutations(), NONE);
         let run = env.run(&["progenes", "db", "delete"]);
         assert!(
             run.status
                 .unwrap_err()
                 .to_string()
-                .contains("production branch")
+                .contains("it is main or the default branch")
         );
     }
 

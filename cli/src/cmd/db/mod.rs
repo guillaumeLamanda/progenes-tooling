@@ -104,13 +104,29 @@ pub fn run(command: &DbCommand, ctx: &mut Context<'_>) -> anyhow::Result<Status>
     }
 }
 
-/// The checked-out git branch and whether it is a production branch.
+/// The checked-out git branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CurrentBranch {
     pub name: String,
-    /// `main`, or the repository's default branch (`origin/HEAD`): its
-    /// database is Vercel's, never a Neon preview branch.
-    pub production: bool,
+    /// Whether it is the repository's default branch (`origin/HEAD`).
+    /// Not looked up on `main`, which needs no lookup: always `false` there.
+    pub is_default: bool,
+}
+
+impl CurrentBranch {
+    /// Its database is Vercel production (`vc env pull`), never a Neon
+    /// preview branch: only on the git branch named exactly `main` (bash
+    /// parity). Another default branch gets a Neon branch like any other.
+    #[must_use]
+    pub fn uses_vercel_env(&self) -> bool {
+        self.name == "main"
+    }
+
+    /// `db delete` and `db reset` refuse it: `main` or the default branch.
+    #[must_use]
+    pub fn refuses_db_changes(&self) -> bool {
+        self.uses_vercel_env() || self.is_default
+    }
 }
 
 /// Reads the current branch of the repository at `ctx.cwd`.
@@ -130,10 +146,10 @@ pub fn current_branch(ctx: &Context<'_>) -> Result<CurrentBranch, Failure> {
                 "HEAD is detached: check out a branch first",
             )
         })?;
-    // An unreadable origin/HEAD only leaves `main` as production.
-    let production =
-        name == "main" || git.default_branch().ok().flatten().as_deref() == Some(name.as_str());
-    Ok(CurrentBranch { name, production })
+    // An unreadable origin/HEAD means no default branch (`main` is still refused).
+    let is_default =
+        name != "main" && git.default_branch().ok().flatten().as_deref() == Some(name.as_str());
+    Ok(CurrentBranch { name, is_default })
 }
 
 /// The Neon project ID, as a [`Failure`].

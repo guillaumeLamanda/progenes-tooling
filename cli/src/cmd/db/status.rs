@@ -12,6 +12,8 @@ Examples:
   progenes db status          # git branch, Neon branch, exists or not
   progenes db status --json   # {\"git_branch\", \"production\", \"source\", \"neon_branch\", \"exists\", \"branch\"}
 
+On main the database is Vercel production (\"source\": \"vercel\"); any other branch,
+the default branch included, has a Neon branch.
 Read-only. Exit codes: 0, 1 on error, 2 invalid usage (with --json: {\"error\": {...}} on stdout).
 See cli/AGENTS.md.";
 
@@ -19,12 +21,12 @@ See cli/AGENTS.md.";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StatusReport {
     pub git_branch: String,
-    /// `main` or the default branch: Vercel's database.
+    /// On `main` only: Vercel's database (`source` is `vercel`).
     pub production: bool,
     pub source: Source,
-    /// Expected Neon branch name; `None` on a production branch.
+    /// Expected Neon branch name; `None` on `main`.
     pub neon_branch: Option<String>,
-    /// Whether that Neon branch exists; `None` on a production branch.
+    /// Whether that Neon branch exists; `None` on `main`.
     pub exists: Option<bool>,
     /// The Neon branch when it exists.
     pub branch: Option<NeonBranch>,
@@ -57,7 +59,7 @@ pub fn run(opts: &ListFormat, ctx: &mut Context<'_>) -> anyhow::Result<Status> {
 pub fn status(ctx: &Context<'_>) -> Result<StatusReport, Failure> {
     let project = require_project(ctx)?;
     let current = current_branch(ctx)?;
-    if current.production {
+    if current.uses_vercel_env() {
         return Ok(StatusReport {
             git_branch: current.name,
             production: true,
