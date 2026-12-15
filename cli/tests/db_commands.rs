@@ -19,6 +19,13 @@ const POOLED: &str =
     "postgresql://owner:npg_s3cret@ep-x-123-pooler.eu.aws.neon.tech/neondb?sslmode=require";
 const SECRET: &str = "npg_s3cret";
 const NONE: [String; 0] = [];
+const GH_REPO_VIEW: [&str; 5] = [
+    "gh",
+    "repo",
+    "view",
+    "--json",
+    "nameWithOwner,defaultBranchRef",
+];
 
 const LIST: [&str; 7] = [
     "neon",
@@ -110,6 +117,27 @@ impl Env {
             Some(d) => self.fake.on(argv, Output::ok(format!("origin/{d}\n"))),
             None => self.fake.on(argv, Output::failure(1, "")),
         };
+    }
+
+    /// `gh repo view` answers `default` as the GitHub default branch
+    /// (`None`: an empty repository, `defaultBranchRef: null`).
+    fn github(&self, default: Option<&str>) {
+        let r#ref = default.map_or("null".to_owned(), |d| format!(r#"{{"name":"{d}"}}"#));
+        self.fake.on(
+            GH_REPO_VIEW,
+            Output::ok(format!(
+                r#"{{"nameWithOwner":"o/r","defaultBranchRef":{ref}}}"#
+            )),
+        );
+    }
+
+    /// Calls to `gh` or reading `origin/HEAD`: the default branch lookup.
+    fn default_branch_calls(&self) -> Vec<String> {
+        self.fake
+            .call_lines()
+            .into_iter()
+            .filter(|l| l.starts_with("gh ") || l.contains("refs/remotes/origin/HEAD"))
+            .collect()
     }
 
     fn neon_list(&self, branches: &Value) {
@@ -226,7 +254,6 @@ fn created(id: &str, name: &str) -> Output {
 #[test]
 fn sync_creates_the_branch_and_writes_the_12_keys_from_dot_env() {
     let env = Env::new(Some("feat/login page"));
-    env.origin_head(Some("main"));
     env.neon_list(&serde_json::json!([main_branch()]));
     env.create(
         "preview/feat/login-page",
@@ -279,7 +306,6 @@ fn sync_creates_the_branch_and_writes_the_12_keys_from_dot_env() {
 #[test]
 fn sync_reuses_an_existing_branch_and_edits_the_env_file_in_place() {
     let env = Env::new(Some("feat/x"));
-    env.origin_head(None);
     env.neon_list(&serde_json::json!([
         main_branch(),
         branch("br-x", "preview/feat/x")
@@ -339,7 +365,6 @@ fn sync_on_main_pulls_from_vercel() {
 fn sync_on_a_default_branch_other_than_main_uses_a_neon_branch() {
     // Created when missing.
     let env = Env::new(Some("develop"));
-    env.origin_head(Some("develop"));
     env.neon_list(&serde_json::json!([main_branch()]));
     env.create("preview/develop", created("br-dev", "preview/develop"));
     env.connection_strings("preview/develop");
@@ -361,7 +386,6 @@ fn sync_on_a_default_branch_other_than_main_uses_a_neon_branch() {
 
     // Reused when present.
     let env = Env::new(Some("develop"));
-    env.origin_head(Some("develop"));
     env.neon_list(&serde_json::json!([
         main_branch(),
         branch("br-dev", "preview/develop")
@@ -392,7 +416,6 @@ fn sync_vercel_failure_hints_login() {
 #[test]
 fn sync_dry_run_changes_nothing() {
     let env = Env::new(Some("feat/x"));
-    env.origin_head(None);
     env.neon_list(&serde_json::json!([main_branch()]));
     fs::write(env.path(".env"), "A=1\n").unwrap();
 
@@ -413,6 +436,8 @@ fn sync_dry_run_changes_nothing() {
     let text = env.run(&["progenes", "db", "sync", "--dry-run"]);
     assert!(text.out.starts_with("Dry run: nothing was changed.\nWould create Neon branch preview/feat/x from main\nWould create .env.local from .env\n"), "{}", text.out);
     env.fake.assert_no_unexpected();
+    // sync never looks up the default branch: no gh call, works without gh.
+    assert_eq!(env.default_branch_calls(), NONE);
 }
 
 #[test]
@@ -450,7 +475,6 @@ fn sync_errors_are_one_json_document_with_a_kind() {
 
     // Neon down.
     let env = Env::new(Some("feat/x"));
-    env.origin_head(None);
     env.fake.on(LIST, Output::failure(1, "neon: unauthorized"));
     let run = env.run(&["progenes", "db", "sync", "--json"]);
     assert_eq!(run.error_kind(), "neon");
@@ -465,7 +489,6 @@ fn sync_errors_are_one_json_document_with_a_kind() {
 #[test]
 fn sync_rejects_an_unparsable_connection_string_without_touching_the_file() {
     let env = Env::new(Some("feat/x"));
-    env.origin_head(None);
     env.neon_list(&serde_json::json!([branch("br-x", "preview/feat/x")]));
     env.fake.on(
         [
@@ -500,7 +523,6 @@ fn sync_rejects_an_unparsable_connection_string_without_touching_the_file() {
 #[test]
 fn status_reports_exists_missing_and_production() {
     let env = Env::new(Some("feat/x"));
-    env.origin_head(None);
     env.neon_list(&serde_json::json!([
         main_branch(),
         branch("br-x", "preview/feat/x")
@@ -517,7 +539,6 @@ fn status_reports_exists_missing_and_production() {
     assert_eq!(doc["branch"]["id"], "br-x");
 
     let env = Env::new(Some("feat/y"));
-    env.origin_head(None);
     env.neon_list(&serde_json::json!([main_branch()]));
     let run = env.run(&["progenes", "db", "status"]);
     assert!(
@@ -544,7 +565,6 @@ fn status_reports_exists_missing_and_production() {
 
     // A default branch other than main has a Neon branch.
     let env = Env::new(Some("develop"));
-    env.origin_head(Some("develop"));
     env.neon_list(&serde_json::json!([
         main_branch(),
         branch("br-dev", "preview/develop")
@@ -559,6 +579,7 @@ fn status_reports_exists_missing_and_production() {
     assert_eq!(doc["source"], "neon");
     assert_eq!(doc["neon_branch"], "preview/develop");
     assert_eq!(env.mutations(), NONE);
+    assert_eq!(env.default_branch_calls(), NONE);
     env.fake.assert_no_unexpected();
 }
 
@@ -615,6 +636,7 @@ fn delete_argv(id: &str) -> [String; 6] {
 fn delete_removes_the_branch_by_id() {
     let env = Env::new(Some("feat/x"));
     env.origin_head(None);
+    env.github(None);
     env.neon_list(&serde_json::json!([
         main_branch(),
         branch("br-x", "preview/feat/x")
@@ -639,6 +661,7 @@ fn delete_removes_the_branch_by_id() {
 fn delete_dry_run_does_not_delete() {
     let env = Env::new(Some("feat/x"));
     env.origin_head(None);
+    env.github(None);
     env.neon_list(&serde_json::json!([branch("br-x", "preview/feat/x")]));
     let doc = env
         .run(&["progenes", "db", "delete", "--dry-run", "--json"])
@@ -660,6 +683,7 @@ fn delete_and_reset_refuse_main_the_default_branch_and_protected_neon_branches()
     for (branch_name, default) in [("main", None), ("develop", Some("develop"))] {
         let env = Env::new(Some(branch_name));
         env.origin_head(default);
+        env.github(default);
         let run = env.run(&["progenes", "db", "delete", "--json"]);
         assert_eq!(run.error_kind(), "refused");
         let run = env.run(&["progenes", "db", "reset", "--json"]);
@@ -679,6 +703,7 @@ fn delete_and_reset_refuse_main_the_default_branch_and_protected_neon_branches()
     let mut env = Env::new(Some("main-copy"));
     env.config = Config::from_vars([("NEON_PROJECT_ID", "proj"), ("DB_BRANCH_PREFIX", "")]);
     env.origin_head(None);
+    env.github(None);
     let mut protected = branch("br-p", "main-copy");
     protected["protected"] = true.into();
     env.neon_list(&serde_json::json!([protected]));
@@ -696,9 +721,74 @@ fn delete_and_reset_refuse_main_the_default_branch_and_protected_neon_branches()
 }
 
 #[test]
+fn delete_reads_the_default_branch_from_github_first() {
+    // GitHub says develop, origin/HEAD is stale (master): refused, with a
+    // warning on stderr that suggests updating origin/HEAD.
+    let env = Env::new(Some("develop"));
+    env.origin_head(Some("master"));
+    env.github(Some("develop"));
+    let run = env.run(&["progenes", "db", "delete", "--json"]);
+    assert_eq!(run.error_kind(), "refused");
+    assert!(
+        run.err.contains("origin/HEAD points to master"),
+        "{}",
+        run.err
+    );
+    assert!(
+        run.err.contains("git remote set-head origin --auto"),
+        "{}",
+        run.err
+    );
+    assert_eq!(
+        env.default_branch_calls()[0],
+        "gh repo view --json nameWithOwner,defaultBranchRef"
+    );
+    assert_eq!(env.mutations(), NONE);
+    env.fake.assert_no_unexpected();
+
+    // The stale origin/HEAD names the current branch, GitHub does not: allowed.
+    let env = Env::new(Some("master"));
+    env.origin_head(Some("master"));
+    env.github(Some("main"));
+    env.neon_list(&serde_json::json!([branch("br-m", "preview/master")]));
+    env.fake.on(delete_argv("br-m"), Output::ok(""));
+    let run = env.run(&["progenes", "db", "delete", "--json"]);
+    assert_eq!(run.ok(), Status::Success, "{}", run.out);
+    assert!(
+        run.err.contains("git remote set-head origin --auto"),
+        "{}",
+        run.err
+    );
+    // stdout stays one JSON document.
+    assert_eq!(run.json()["deleted"], true);
+    env.fake.assert_no_unexpected();
+}
+
+#[test]
+fn delete_falls_back_to_origin_head_without_github() {
+    let env = Env::new(Some("develop"));
+    env.origin_head(Some("develop"));
+    env.fake
+        .on(GH_REPO_VIEW, Output::failure(1, "gh: not logged in"));
+    let run = env.run(&["progenes", "db", "reset", "--json"]);
+    assert_eq!(run.error_kind(), "refused");
+    assert!(run.err.contains("GitHub unavailable"), "{}", run.err);
+    assert_eq!(env.mutations(), NONE);
+
+    // gh not installed at all.
+    let env = Env::new(Some("develop"));
+    env.origin_head(Some("develop"));
+    env.fake.on_spawn_error(GH_REPO_VIEW, "gh: not found");
+    let run = env.run(&["progenes", "db", "delete", "--json"]);
+    assert_eq!(run.error_kind(), "refused");
+    env.fake.assert_no_unexpected();
+}
+
+#[test]
 fn delete_of_a_missing_branch_fails_with_not_found() {
     let env = Env::new(Some("feat/x"));
     env.origin_head(None);
+    env.github(None);
     env.neon_list(&serde_json::json!([main_branch()]));
     let run = env.run(&["progenes", "db", "delete", "--json"]);
     assert_eq!(run.error_kind(), "not_found");
@@ -709,6 +799,7 @@ fn delete_of_a_missing_branch_fails_with_not_found() {
 fn delete_failure_is_reported() {
     let env = Env::new(Some("feat/x"));
     env.origin_head(None);
+    env.github(None);
     env.neon_list(&serde_json::json!([branch("br-x", "preview/feat/x")]));
     env.fake
         .on(delete_argv("br-x"), Output::failure(1, "permission denied"));
@@ -723,6 +814,7 @@ fn delete_failure_is_reported() {
 fn reset_deletes_then_recreates_and_syncs() {
     let env = Env::new(Some("feat/x"));
     env.origin_head(None);
+    env.github(None);
     env.neon_list(&serde_json::json!([
         main_branch(),
         branch("br-old", "preview/feat/x")
@@ -761,6 +853,7 @@ fn reset_deletes_then_recreates_and_syncs() {
 fn reset_of_a_missing_branch_just_syncs() {
     let env = Env::new(Some("feat/x"));
     env.origin_head(None);
+    env.github(None);
     env.neon_list(&serde_json::json!([main_branch()]));
     env.create("preview/feat/x", created("br-new", "preview/feat/x"));
     env.connection_strings("preview/feat/x");
@@ -782,6 +875,7 @@ fn reset_of_a_missing_branch_just_syncs() {
 fn reset_dry_run_and_refusal_change_nothing() {
     let env = Env::new(Some("feat/x"));
     env.origin_head(None);
+    env.github(None);
     env.neon_list(&serde_json::json!([branch("br-old", "preview/feat/x")]));
     let doc = env
         .run(&["progenes", "db", "reset", "--dry-run", "--json"])
@@ -805,6 +899,7 @@ fn reset_dry_run_and_refusal_change_nothing() {
 fn reset_says_the_branch_is_gone_when_the_recreation_fails() {
     let env = Env::new(Some("feat/x"));
     env.origin_head(None);
+    env.github(None);
     env.neon_list(&serde_json::json!([branch("br-old", "preview/feat/x")]));
     env.fake.on(delete_argv("br-old"), Output::ok(""));
     env.create("preview/feat/x", Output::failure(1, "quota exceeded"));
@@ -822,6 +917,7 @@ fn reset_retries_the_creation_while_the_project_is_locked() {
 
     let env = Env::new(Some("feat/x"));
     env.origin_head(None);
+    env.github(None);
     env.neon_list(&serde_json::json!([branch("br-old", "preview/feat/x")]));
     env.fake.on(delete_argv("br-old"), Output::ok(""));
     let locked = || Output::failure(1, "ERROR: project has running operations (423 Locked)");

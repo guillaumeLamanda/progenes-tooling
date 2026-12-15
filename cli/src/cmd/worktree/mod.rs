@@ -60,7 +60,7 @@ pub enum WorktreeCommand {
     /// Remove worktrees, with their local and Neon branches
     #[command(after_long_help = cleanup::HELP)]
     Cleanup(CleanupArgs),
-    /// Stop worktrees under <main checkout>/.worktrees from loading the main checkout's mise config
+    /// Stop worktrees under <main checkout>/.worktrees and .claude/worktrees from loading the main checkout's mise config
     Ceiling(ceiling::CeilingArgs),
 }
 

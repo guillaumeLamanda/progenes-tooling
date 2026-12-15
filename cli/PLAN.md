@@ -683,3 +683,34 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   (parité bash) ; `delete`/`reset` refusent toujours sur `main` et la branche par défaut. `CurrentBranch { name, is_default }`,
   `uses_vercel_env()` / `refuses_db_changes()` (commit `fix(cli): pull Vercel env on main only`). Choix 7b gardés :
   `--confirm` accepté sur un plan `y`, sélection invalide en code 2, version épinglée dans les 8 relais.
+- 2026-12-15 — v3.0.1 (correctifs après l'audit de phoenix, croisement-kiwi-france et cybelle ; release v3.0.0 bloquée).
+  - Release : `aarch64-apple-darwin` et `x86_64-apple-darwin` dans **un seul job** `build-macos` (`macos-15`,
+    `rustup target add` des deux, x86_64 compilé en croisé) ; raison : le job x86_64 séparé n'obtenait pas de runner.
+    Test `--version` sur le binaire natif seulement, `lipo -verify_arch` sur les deux. Jobs Linux inchangés
+    (`build-linux`) ; `release` dépend de `[build-macos, build-linux]` ; mêmes noms d'assets, toujours 4 archives.
+  - Branche par défaut unifiée : `model::default_branch::{resolve, lookup}`, **GitHub (`defaultBranchRef`) d'abord, puis
+    `origin/HEAD`**. Raison : `origin/HEAD` est une copie locale écrite au clonage, jamais rafraîchie par `fetch` (périmée
+    après un renommage de la branche par défaut, absente après `git init` + `remote add`) ; pour un refus de sécurité, la
+    source GitHub est la bonne. `origin/HEAD` est toujours lu (appel local) : s'il contredit GitHub, avertissement stderr
+    qui suggère `git remote set-head origin --auto`. `worktree cleanup` réutilise son `gh repo view` (aucun appel en plus) ;
+    `db delete`/`reset` passent par `current_branch_to_change` (un `gh repo view`, repli `origin/HEAD` avec avertissement
+    si gh échoue ou manque) ; `db sync`/`status` ne cherchent plus la branche par défaut (seul `main` compte pour eux) :
+    aucun appel `gh` ni `origin/HEAD`. Tests `FakeRunner` (6 unitaires, 3 de flux db) et un test sur dépôt réel.
+  - `worktree ceiling` : ajoute aussi `<main checkout>/.claude/worktrees` (worktrees de Claude Code), chaque entrée
+    seulement si absente, une seule écriture. JSON `{"miserc", "entries": [{"entry", "changed"}], "changed", "dry_run"?}`
+    (`changed` = au moins une entrée) au lieu de `"entry"` : documenté dans `cli/AGENTS.md` et la migration du README.
+  - `setup` : `mise install --include-task-tools` (installe le binaire des relais avec les autres outils ; option de mise
+    2026.8.7, jdx/mise#11988), pour les hooks sans réseau.
+  - Backend `github:` : pas d'option ajoutée aux relais. L'archive ne contient que `progenes` à sa racine ; sans
+    `bin_path`, mise met sur `PATH` le dossier d'installation s'il contient directement un exécutable, et ne renomme rien
+    sans `rename_exe` (`bin` ne vaut que pour un binaire nu). `filter_bins` n'apporterait rien et changerait la forme de
+    l'épinglage lue par `scripts/check-version`. Source : doc mise `dev-tools/backends/github.md` (bin_path, rename_exe).
+  - README : mise ≥ 2026.8.7 pour les projets (en-têtes `#MISE` des tâches `git::` lus depuis 2026.7.11, jdx/mise#11111 ;
+    `--include-task-tools` depuis 2026.8.7), recommandation `mise install --include-task-tools`, premier
+    `worktree:cleanup` destructif par défaut (dry-run d'abord), tableau GitHub Actions en `@v3.0.1`, ligne `"mise-tasks"`
+    optionnelle, décodage `POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DATABASE` (écart à la v2 non documenté en 3.0.0),
+    note de migration 3.0.1.
+  - Version 3.0.1 (`Cargo.toml`, lock, 8 relais).
+  - Points ouverts : tag `v3.0.1` + release ; vérifier sur la vraie release que le job macOS produit les deux archives
+    et que mise installe `progenes` sur `PATH` (relais et `--include-task-tools`) dans un projet consommateur ; essai de
+    l'avertissement `origin/HEAD` sur un vrai dépôt.

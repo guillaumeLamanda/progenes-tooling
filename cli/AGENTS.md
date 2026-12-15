@@ -170,6 +170,11 @@ They never prompt and have no confirmation. With `--json`:
 | `db list` | `{"project_id", "branches": [...]}` |
 | `db delete [--dry-run]` | `{"dry_run", "git_branch", "neon_branch", "branch", "deleted"}`; refused on `main` and the default branch (`refused`), missing branch (`not_found`) |
 | `db reset [--dry-run]` | `{"dry_run", "git_branch", "deleted", "sync": {...}}`; refused on `main` and the default branch |
-| `worktree ceiling [--dry-run]` | `{"miserc", "entry", "changed", "dry_run"?}` |
+| `worktree ceiling [--dry-run]` | `{"miserc", "entries": [{"entry", "changed"}], "changed", "dry_run"?}`: one entry per ceiling path (`<main checkout>/.worktrees`, `<main checkout>/.claude/worktrees`), each added only when missing; the top-level `changed` is `true` when at least one entry changed. Changed in 3.0.1: 3.0.0 printed a single `"entry"` |
+
+The default branch, which `db delete`/`db reset` refuse and `worktree cleanup` protects, is read from GitHub
+(`gh repo view`, `defaultBranchRef`), else from `origin/HEAD`. When `origin/HEAD` names another branch, a warning on
+stderr (and in `warnings` for `worktree cleanup`) suggests `git remote set-head origin --auto`. `db sync`/`db status`
+do not look it up (they only need to know whether the branch is `main`) and do not call `gh`.
 
 No secret (password, connection string) is ever printed.

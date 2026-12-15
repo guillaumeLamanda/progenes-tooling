@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="List all Neon branches"
 #MISE raw_args=true
-#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.0"}
+#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.1"}
 # Relay to `progenes db list` (cli/ in progenes-tooling). Help: mise run db:list --help
 set -euo pipefail
 # shellcheck source=mise-tasks/_progenes.sh

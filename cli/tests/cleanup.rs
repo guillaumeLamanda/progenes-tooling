@@ -735,3 +735,33 @@ fn db_cleanup_list_end_to_end() {
     assert!(err.starts_with("GitHub unavailable"), "{err}");
     assert!(out.lines().nth(1).unwrap().ends_with("?   no"), "{out}");
 }
+
+#[test]
+fn a_stale_origin_head_is_overridden_by_github_with_a_warning() {
+    let t = TestRepo::new();
+    t.git([
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/master",
+    ]);
+    let runner = MixedRunner::new();
+    runner.github_available();
+    runner.neon_branches(&neon_json(&[]));
+    let inv = scan_worktrees(&runner, &t.repo, &config()).unwrap();
+    assert_eq!(inv.default_branch.as_deref(), Some("main"));
+    assert_eq!(inv.warnings.len(), 1, "{:?}", inv.warnings);
+    assert!(inv.warnings[0].contains("origin/HEAD points to master"));
+    assert!(inv.warnings[0].contains("git remote set-head origin --auto"));
+
+    // Without GitHub, origin/HEAD is the fallback.
+    let runner = MixedRunner::new();
+    runner.github_down();
+    runner.neon_branches(&neon_json(&[]));
+    let inv = scan_worktrees(&runner, &t.repo, &config()).unwrap();
+    assert_eq!(inv.default_branch.as_deref(), Some("master"));
+    assert!(
+        inv.warnings[0].starts_with("GitHub unavailable"),
+        "{:?}",
+        inv.warnings
+    );
+}

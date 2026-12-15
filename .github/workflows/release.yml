@@ -34,7 +34,70 @@ jobs:
       - name: Check that the tag, cli/Cargo.toml and the relays agree
         run: scripts/check-version "$GITHUB_REF_NAME"
 
-  build:
+  # Both macOS targets in one job: the x86_64 binary is cross-compiled on Apple
+  # silicon (the Xcode SDK links both architectures), so the release does not
+  # wait for a second macOS runner nor depend on the Intel runners being retired.
+  # Only the native (aarch64) binary can run here, hence one smoke test.
+  build-macos:
+    name: Build (aarch64-apple-darwin, x86_64-apple-darwin)
+    needs: check
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      NATIVE: aarch64-apple-darwin
+      CROSS: x86_64-apple-darwin
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install mise and Rust
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.7
+          install_args: rust
+
+      - name: Add the Rust targets
+        run: mise exec -- rustup target add "$NATIVE" "$CROSS"
+
+      # No build cache: a release is built from scratch.
+      - name: Build
+        run: |
+          for target in "$NATIVE" "$CROSS"; do
+            mise exec -- cargo build --manifest-path cli/Cargo.toml --release --locked --target "$target"
+          done
+
+      - name: Check the binary version
+        run: |
+          actual=$("cli/target/$NATIVE/release/progenes" --version)
+          expected="progenes ${GITHUB_REF_NAME#v}"
+          if [ "$actual" != "$expected" ]; then
+            printf 'Expected "%s", got "%s"\n' "$expected" "$actual" >&2
+            exit 1
+          fi
+
+      - name: Check the architectures
+        run: |
+          lipo -verify_arch arm64 "cli/target/$NATIVE/release/progenes"
+          lipo -verify_arch x86_64 "cli/target/$CROSS/release/progenes"
+
+      - name: Package
+        run: |
+          mkdir dist
+          for target in "$NATIVE" "$CROSS"; do
+            tar -czf "dist/progenes-tooling-$GITHUB_REF_NAME-$target.tar.gz" -C "cli/target/$target/release" progenes
+          done
+
+      - name: Upload archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: progenes-apple-darwin
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  build-linux:
     name: Build (${{ matrix.target }})
     needs: check
     runs-on: ${{ matrix.os }}
@@ -43,22 +106,11 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          # Native runners. x86_64 macOS is cross-compiled on Apple silicon (the
-          # Xcode SDK links both architectures), so it does not depend on the
-          # Intel runners being retired; it cannot run there, hence no smoke test.
-          - target: aarch64-apple-darwin
-            os: macos-15
-            smoke: true
-          - target: x86_64-apple-darwin
-            os: macos-15
-            smoke: false
-          # musl: static binaries that run on any Linux, whatever its glibc.
+          # Native runners; musl: static binaries that run on any Linux, whatever its glibc.
           - target: x86_64-unknown-linux-musl
             os: ubuntu-24.04
-            smoke: true
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
-            smoke: true
     env:
       TARGET: ${{ matrix.target }}
     steps:
@@ -74,7 +126,6 @@ jobs:
           install_args: rust
 
       - name: Install musl tools
-        if: contains(matrix.target, 'musl')
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends musl-tools
@@ -87,7 +138,6 @@ jobs:
         run: mise exec -- cargo build --manifest-path cli/Cargo.toml --release --locked --target "$TARGET"
 
       - name: Check the binary version
-        if: matrix.smoke
         run: |
           actual=$("cli/target/$TARGET/release/progenes" --version)
           expected="progenes ${GITHUB_REF_NAME#v}"
@@ -111,7 +161,7 @@ jobs:
 
   release:
     name: Publish release
-    needs: build
+    needs: [build-macos, build-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

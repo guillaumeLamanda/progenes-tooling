@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Context as _;
 use serde::Serialize;
 
+use super::default_branch;
 use super::risk::{RiskFacts, RiskSet, classify};
 use crate::config::Config;
 use crate::sys::exec::Runner;
@@ -210,10 +211,9 @@ pub fn scan_worktrees(
             None
         }
     };
-    let default_branch = match repo.as_ref().and_then(|r| r.default_branch.clone()) {
-        Some(b) => Some(b),
-        None => gitp.default_branch()?,
-    };
+    let default = default_branch::resolve(repo.as_ref(), &gitp)?;
+    warnings.extend(default.warnings);
+    let default_branch = default.name;
 
     let branches: Vec<String> = entries.iter().filter_map(|e| e.branch.clone()).collect();
     let prs = repo.as_ref().map(|repo| gh.pull_requests(repo, &branches));

@@ -1,7 +1,7 @@
 # progenes-tooling
 
 Tooling shared by progenes projects (phoenix, cybelle, croisement-kiwi-france).
-Projects pin a release tag (`v3.0.0`); Renovate bumps it.
+Projects pin a release tag (`v3.0.1`); Renovate bumps it.
 
 ## Renovate presets
 
@@ -15,13 +15,15 @@ Projects pin a release tag (`v3.0.0`); Renovate bumps it.
 ## mise tasks
 
 ```toml
+min_version = "2026.8.7" # see "Required mise version" below
+
 [settings]
 experimental = true # required for git:: task includes
 
 [task_config]
 includes = [
-  "mise-tasks", # keep the project's own file tasks
-  "git::https://github.com/guillaumeLamanda/progenes-tooling.git//mise-tasks?ref=v3.0.0",
+  "mise-tasks", # only if the project has its own mise-tasks/ directory
+  "git::https://github.com/guillaumeLamanda/progenes-tooling.git//mise-tasks?ref=v3.0.1",
 ]
 
 [env]
@@ -34,14 +36,14 @@ NEON_PROJECT_ID = "…"          # required by db:*
 | Task | Runs | Does |
 |---|---|---|
 | `worktree:cleanup` | `progenes worktree cleanup` | Select worktrees in a TUI and remove them with their local and Neon branches |
-| `worktree:ceiling` | `progenes worktree ceiling` | Stop worktrees under `.worktrees/` from loading the main checkout's mise config |
+| `worktree:ceiling` | `progenes worktree ceiling` | Stop worktrees under `.worktrees/` and `.claude/worktrees/` from loading the main checkout's mise config |
 | `db:sync` (alias `db`) | `progenes db sync` | Point the env file at the database of the current git branch (Neon branch, or Vercel on `main`) |
 | `db:status` | `progenes db status` | Show the database of the current git branch |
 | `db:list` | `progenes db list` | List the Neon branches of the project |
 | `db:delete` | `progenes db delete` | Delete the Neon branch of the current git branch (refused on `main` and the default branch) |
 | `db:reset` | `progenes db reset` | Delete (if present) and recreate the Neon branch of the current git branch |
 | `db:cleanup` (alias `db:delete-archived`) | `progenes db cleanup` | Select Neon branches in a TUI, cross-checked with git branches, worktrees and PRs, and delete them |
-| `setup` | | `mise install`, `hk install --mise`, `worktree:ceiling`, check Neon and Vercel authentication |
+| `setup` | | `mise install --include-task-tools`, `hk install --mise`, `worktree:ceiling`, check Neon and Vercel authentication |
 | `uninstall` | | `hk uninstall` |
 | `nvim:trust` | | Trust the project's `.nvim.lua` / `.lazy.lua` for this checkout |
 
@@ -56,14 +58,29 @@ The tasks run `progenes`, a Rust binary built from [`cli/`](cli/) and published 
 (arm64, x86_64) and Linux (x86_64, arm64, static musl builds). Each relay declares it:
 
 ```sh
-#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.0"}
+#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.1"}
 ```
 
-so mise installs the binary of the same version as the task include (`?ref=v3.0.0`) the first
-time a task runs. Projects add nothing to `[tools]` for it. To install it ahead of time (CI
-cache, offline work): `mise install --include-task-tools`. To call `progenes` outside of mise
-tasks: `mise use -g github:guillaumeLamanda/progenes-tooling@3.0.0`. A relay run without the
-binary on PATH exits 127 with a message (and a `progenes_not_found` JSON error under `--json`).
+so mise installs the binary of the same version as the task include (`?ref=v3.0.1`) the first
+time a task runs. Projects add nothing to `[tools]` for it. The archive holds only the
+`progenes` executable at its root, which mise puts on `PATH` as is: no `bin`, `bin_path` or
+`rename_exe` option is needed. To call `progenes` outside of mise tasks:
+`mise use -g github:guillaumeLamanda/progenes-tooling@3.0.1`. A relay run without the binary
+on PATH exits 127 with a message (and a `progenes_not_found` JSON error under `--json`).
+
+**Install it ahead of time with `mise install --include-task-tools`** (what `setup` runs): git
+hooks, CI caches and offline work then never need GitHub when a task starts. Without it, the
+first run of a task downloads the binary, and fails without network.
+
+#### Required mise version
+
+Projects need **mise 2026.8.7 or later** (`min_version = "2026.8.7"`):
+
+- mise reads the `#MISE` headers (so `tools=`) of tasks included with `git::` since 2026.7.11
+  ([jdx/mise#11111](https://github.com/jdx/mise/pull/11111)); before, the relays would run
+  without installing the binary.
+- `mise install --include-task-tools` exists since 2026.8.7
+  ([jdx/mise#11988](https://github.com/jdx/mise/pull/11988)).
 
 The binary calls `git`, `gh` (authenticated, for PR status), `neon` (`npm:neonctl`) and `vc`,
 which stay in the project's `[tools]`, with `hk` for `setup`. `jq` and `fzf` are no longer needed.
@@ -74,7 +91,8 @@ mise reads config from every parent directory, so a worktree under
 `<main checkout>/.worktrees/` also loads the main checkout's `mise.toml`,
 `.env.local`, `mise-tasks/` and `node_modules/.bin`, ahead of its own on PATH.
 `mise run worktree:ceiling` (also run by `setup`) adds that `.worktrees`
-directory to `ceiling_paths` in `~/.config/mise/miserc.toml`. The setting only
+directory, and `.claude/worktrees` where Claude Code creates its worktrees, to
+`ceiling_paths` in `~/.config/mise/miserc.toml` (each only when missing). The setting only
 works from `miserc.toml` and only as an absolute path, so it is per user, not
 committed. Check with `mise config ls` from a worktree: the main checkout's
 files must not be listed. Outside a Git repository the task fails (exit 1);
@@ -94,9 +112,10 @@ overrides the detection), `/` fuzzy filter, `a` select all visible, `n` none, `d
 panel, `?` help, `q` quit.
 
 Any worktree except the main checkout can be removed. **Its local branch and its Neon branch
-(`DB_BRANCH_PREFIX` + branch) are deleted by default**; uncheck them per row with `o`, or pass
-`--keep-branch` / `--keep-neon`. The default branch (`main`, `master`, the repository's default)
-and its Neon branch are never deleted, nor a branch checked out in another worktree. Remote
+(`DB_BRANCH_PREFIX` + branch) are deleted by default**, the very first run included; uncheck
+them per row with `o`, or pass `--keep-branch` / `--keep-neon`. Start with
+`mise run worktree:cleanup --dry-run` to see the plan. The default branch (`main`, `master`, the repository's default:
+GitHub's, else `origin/HEAD`) and its Neon branch are never deleted, nor a branch checked out in another worktree. Remote
 branches are never touched. Up to 4 worktrees are removed in parallel (`--jobs N`).
 
 The confirmation depends on the most severe risk of the selection; the review lists every risk:
@@ -155,6 +174,18 @@ mise run db:cleanup --orphans --yes --json
 Without a terminal and without `--select` (or `--orphans`/`--archived`), the cleanup tasks
 fail with exit code 2 instead of opening the TUI. mise prints its own lines on stderr only.
 
+### Migrating to v3.0.1
+
+- Bump the include to `?ref=v3.0.1` and set `min_version = "2026.8.7"` (see Required mise version).
+- `db:delete`, `db:reset` and `worktree:cleanup` read the default branch the same way: GitHub's
+  default branch (`gh repo view`), else `origin/HEAD`. When `origin/HEAD` names another branch,
+  they warn on stderr; fix it with `git remote set-head origin --auto`. `db:sync`/`db:status`
+  never call `gh`.
+- `worktree:ceiling` also adds `<main checkout>/.claude/worktrees`. Its `--json` output is now
+  `{"miserc", "entries": [{"entry", "changed"}], "changed"}` instead of a single `"entry"`.
+- `setup` runs `mise install --include-task-tools`, so the binary is installed with the other tools.
+- Release: both macOS archives are built in one job (x86_64 cross-compiled on Apple silicon).
+
 ### Migrating to v3.0.0
 
 - `worktree:cleanup` and `db:cleanup` are a full-screen TUI instead of fzf, and `worktree:cleanup`
@@ -167,14 +198,17 @@ fail with exit code 2 instead of opening the TUI. mise prints its own lines on s
 - `worktree:ceiling` fails outside a Git repository instead of printing a warning; it now edits
   multi-line `ceiling_paths` arrays.
 - `mise-tasks/db/_neon.sh` is gone: a project that sourced it must stop.
+- `db:sync` percent-decodes the user, password and database of the Neon connection string before
+  writing `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DATABASE` (v2 copied them encoded).
+  The `*_URL` keys are unchanged.
 
 ## GitHub Actions
 
 | | Usage |
 |---|---|
-| Delete Neon branch on PR close | `uses: guillaumeLamanda/progenes-tooling/.github/workflows/neon-cleanup.yml@v1.2.0` |
-| opencode on `/oc` comments | `uses: guillaumeLamanda/progenes-tooling/.github/workflows/opencode.yml@v2.0.0` |
-| pnpm + Node + install | `uses: guillaumeLamanda/progenes-tooling/actions/setup@v1.2.0` |
+| Delete Neon branch on PR close | `uses: guillaumeLamanda/progenes-tooling/.github/workflows/neon-cleanup.yml@v3.0.1` |
+| opencode on `/oc` comments | `uses: guillaumeLamanda/progenes-tooling/.github/workflows/opencode.yml@v3.0.1` |
+| pnpm + Node + install | `uses: guillaumeLamanda/progenes-tooling/actions/setup@v3.0.1` |
 
 Caller examples are at the top of each workflow file.
 

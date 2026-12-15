@@ -44,6 +44,16 @@ impl Fixture {
         format!("{}/.worktrees", self.t.repo.display())
     }
 
+    /// Where Claude Code creates its worktrees.
+    fn claude(&self) -> String {
+        format!("{}/.claude/worktrees", self.t.repo.display())
+    }
+
+    /// Both entries as TOML strings, comma-separated.
+    fn both(&self) -> String {
+        format!("\"{}\", \"{}\"", self.ceiling(), self.claude())
+    }
+
     fn read(&self) -> String {
         std::fs::read_to_string(&self.miserc).unwrap()
     }
@@ -85,20 +95,40 @@ fn creates_miserc_and_is_idempotent_across_checkouts() {
     let f = Fixture::new();
     let (status, out, _) = f.run(&f.feature, false, false);
     assert_eq!(status, Status::Success);
-    assert_eq!(f.read(), format!("ceiling_paths = [\"{}\"]\n", f.ceiling()));
+    assert_eq!(f.read(), format!("ceiling_paths = [{}]\n", f.both()));
     assert_eq!(
         out,
         format!(
-            "✓ Added {} to ceiling_paths ({})\n",
+            "✓ Added {} to ceiling_paths ({m})\n✓ Added {} to ceiling_paths ({m})\n",
             f.ceiling(),
-            f.miserc.display()
+            f.claude(),
+            m = f.miserc.display()
         )
     );
 
     let (status, out, _) = f.run(&f.t.repo, false, false);
     assert_eq!(status, Status::Success);
-    assert_eq!(f.read().matches("ceiling_paths").count(), 1);
-    assert!(out.contains("already in ceiling_paths"), "{out}");
+    assert_eq!(f.read(), format!("ceiling_paths = [{}]\n", f.both()));
+    assert_eq!(out.matches("already in ceiling_paths").count(), 2, "{out}");
+}
+
+#[test]
+fn each_entry_is_added_only_when_missing() {
+    let f = Fixture::new();
+    // A miserc written by v3.0.0 holds only .worktrees.
+    f.write(&format!("ceiling_paths = [\"{}\"]\n", f.ceiling()));
+    let (status, out, _) = f.run(&f.t.repo, true, false);
+    assert_eq!(status, Status::Success);
+    assert_eq!(f.read(), format!("ceiling_paths = [{}]\n", f.both()));
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(
+        json["entries"],
+        serde_json::json!([
+            {"entry": f.ceiling(), "changed": false},
+            {"entry": f.claude(), "changed": true},
+        ])
+    );
+    assert_eq!(json["changed"], true);
 }
 
 #[test]
@@ -109,14 +139,14 @@ fn appends_to_single_line_arrays() {
     assert_eq!(
         f.read(),
         format!(
-            "env = [\"dev\"]\nceiling_paths = [\"/elsewhere\", \"{}\"]\n",
-            f.ceiling()
+            "env = [\"dev\"]\nceiling_paths = [\"/elsewhere\", {}]\n",
+            f.both()
         )
     );
 
     f.write("ceiling_paths = []\n");
     f.run(&f.t.repo, false, false);
-    assert_eq!(f.read(), format!("ceiling_paths = [\"{}\"]\n", f.ceiling()));
+    assert_eq!(f.read(), format!("ceiling_paths = [{}]\n", f.both()));
 }
 
 #[test]
@@ -126,8 +156,9 @@ fn appends_to_multi_line_arrays_keeping_comments() {
     let (status, _, _) = f.run(&f.t.repo, false, false);
     assert_eq!(status, Status::Success);
     let expected = format!(
-        "# user settings\nceiling_paths = [\n  \"/elsewhere\", # other repo\n  \"{}\",\n]\n",
-        f.ceiling()
+        "# user settings\nceiling_paths = [\n  \"/elsewhere\", # other repo\n  \"{}\",\n  \"{}\",\n]\n",
+        f.ceiling(),
+        f.claude()
     );
     assert_eq!(f.read(), expected);
 
@@ -142,6 +173,7 @@ fn dry_run_writes_nothing() {
     let (status, out, _) = f.run(&f.t.repo, false, true);
     assert_eq!(status, Status::Success);
     assert!(out.starts_with("Dry run: would add "), "{out}");
+    assert_eq!(out.lines().count(), 2, "{out}");
     assert!(
         !f.miserc.parent().unwrap().exists(),
         "no directory is created"
@@ -162,7 +194,10 @@ fn json_reports_changes_on_stdout_and_messages_on_stderr() {
     assert_eq!(status, Status::Success);
     let expected = serde_json::json!({
         "miserc": f.miserc.to_str().unwrap(),
-        "entry": f.ceiling(),
+        "entries": [
+            {"entry": f.ceiling(), "changed": true},
+            {"entry": f.claude(), "changed": true},
+        ],
         "changed": true,
     });
     assert_eq!(
@@ -174,6 +209,7 @@ fn json_reports_changes_on_stdout_and_messages_on_stderr() {
     let (_, out, _) = f.run(&f.t.repo, true, false);
     let json: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(json["changed"], false);
+    assert_eq!(json["entries"][1]["changed"], false);
 }
 
 #[test]

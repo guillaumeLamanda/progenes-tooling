@@ -1,15 +1,16 @@
-//! `progenes worktree ceiling`: adds `<main checkout>/.worktrees` to
-//! `ceiling_paths` in the user's `miserc.toml`.
+//! `progenes worktree ceiling`: adds `<main checkout>/.worktrees` and
+//! `<main checkout>/.claude/worktrees` (where Claude Code creates its
+//! worktrees) to `ceiling_paths` in the user's `miserc.toml`.
 //!
-//! mise reads config from every parent directory, so a worktree under
-//! `.worktrees/` also loads the main checkout's `mise.toml`, `.env.local` and
+//! mise reads config from every parent directory, so a worktree under one of
+//! them also loads the main checkout's `mise.toml`, `.env.local` and
 //! `node_modules/.bin` (ahead of its own on `PATH`). `ceiling_paths` stops that
 //! lookup, but only from `miserc.toml` (`mise.toml` `[settings]` is read too
 //! late) and only as an absolute path, hence a per-user setting.
 //!
 //! The file is edited with `toml_edit`: comments, ordering and the layout of
-//! the array (single-line or one value per line) are kept. Running it again is
-//! a no-op. The file is rewritten in place (a symlinked dotfile stays a symlink).
+//! the array (single-line or one value per line) are kept. Each entry is added
+//! only when missing, so running it again is a no-op. The file is rewritten in place (a symlinked dotfile stays a symlink).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -30,9 +31,11 @@ pub const KEY: &str = "ceiling_paths";
 #[derive(Debug, Default, Args)]
 #[command(after_long_help = "\
 Examples:
-  progenes worktree ceiling                   # add the entry (no-op when present)
+  progenes worktree ceiling                   # add the entries (each a no-op when present)
   progenes worktree ceiling --dry-run         # say what would change, write nothing
-  progenes worktree ceiling --json            # {\"miserc\", \"entry\", \"changed\"} on stdout
+  progenes worktree ceiling --json            # {\"miserc\", \"entries\": [{\"entry\", \"changed\"}], \"changed\"}
+
+Entries: <main checkout>/.worktrees and <main checkout>/.claude/worktrees (Claude Code).
 
 miserc.toml is found in $MISE_CONFIG_DIR, else $XDG_CONFIG_HOME/mise, else ~/.config/mise.
 With --json, stdout holds exactly one JSON document, errors included:
@@ -47,20 +50,29 @@ pub struct CeilingArgs {
     pub dry_run: bool,
 }
 
-/// JSON report: `{"miserc", "entry", "changed"}`, plus `"dry_run": true` with
-/// `--dry-run` (then `changed` means "would change").
+/// JSON report: `{"miserc", "entries": [{"entry", "changed"}], "changed"}`,
+/// plus `"dry_run": true` with `--dry-run` (then `changed` means "would change").
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Report {
     /// The `miserc.toml` path.
     #[serde(serialize_with = "crate::sys::serde_path::lossy")]
     pub miserc: PathBuf,
-    /// The ceiling path, `<main checkout>/.worktrees`.
-    #[serde(serialize_with = "crate::sys::serde_path::lossy")]
-    pub entry: PathBuf,
-    /// Whether the file was (or, with `--dry-run`, would be) changed.
+    /// One per ceiling path, in [`ceiling_dirs`] order.
+    pub entries: Vec<EntryReport>,
+    /// Whether the file was (or, with `--dry-run`, would be) changed: at
+    /// least one entry changed.
     pub changed: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dry_run: bool,
+}
+
+/// One ceiling path of a [`Report`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EntryReport {
+    #[serde(serialize_with = "crate::sys::serde_path::lossy")]
+    pub entry: PathBuf,
+    /// Whether it was (or would be) added; `false` when already present.
+    pub changed: bool,
 }
 
 /// A failure, with a stable `snake_case` kind for `--json`.
@@ -236,35 +248,34 @@ pub fn run_at(
     if args.json
         && let Ok(report) = &result
     {
-        writeln!(ctx.err, "{}", message(report))?;
+        write!(ctx.err, "{}", message(report))?;
     }
     finish(
         ctx,
         args.json,
         result,
-        |report, ctx| Ok(writeln!(ctx.out, "{}", message(report))?),
+        |report, ctx| Ok(write!(ctx.out, "{}", message(report))?),
         |_| Status::Success,
     )
 }
 
+/// One line per entry.
 fn message(report: &Report) -> String {
-    match (report.changed, report.dry_run) {
-        (false, _) => format!(
-            "✓ {} already in {KEY} ({})",
-            report.entry.display(),
-            report.miserc.display()
-        ),
-        (true, false) => format!(
-            "✓ Added {} to {KEY} ({})",
-            report.entry.display(),
-            report.miserc.display()
-        ),
-        (true, true) => format!(
-            "Dry run: would add {} to {KEY} ({}); nothing was changed",
-            report.entry.display(),
-            report.miserc.display()
-        ),
-    }
+    let miserc = report.miserc.display();
+    report
+        .entries
+        .iter()
+        .map(|e| {
+            let entry = e.entry.display();
+            match (e.changed, report.dry_run) {
+                (false, _) => format!("✓ {entry} already in {KEY} ({miserc})\n"),
+                (true, false) => format!("✓ Added {entry} to {KEY} ({miserc})\n"),
+                (true, true) => {
+                    format!("Dry run: would add {entry} to {KEY} ({miserc}); nothing was changed\n")
+                }
+            }
+        })
+        .collect()
 }
 
 fn ceiling(
@@ -272,55 +283,62 @@ fn ceiling(
     ctx: &Context<'_>,
     miserc: Option<&Path>,
 ) -> Result<Report, CeilingError> {
-    let entry = ceiling_dir(&Git::new(ctx.runner, &ctx.cwd))?;
+    let dirs = ceiling_dirs(&Git::new(ctx.runner, &ctx.cwd))?;
     let Some(miserc) = miserc else {
         return Err(CeilingError::new(
             "config_dir_unknown",
             "cannot find the mise config directory: set MISE_CONFIG_DIR, XDG_CONFIG_HOME or HOME",
         ));
     };
-    let entry_str = entry.to_str().ok_or_else(|| {
-        CeilingError::new(
-            "invalid_path",
-            format!(
-                "{} is not valid UTF-8 and cannot be written to TOML",
-                entry.display()
-            ),
-        )
-    })?;
-    let text = match std::fs::read_to_string(miserc) {
+    let mut text = match std::fs::read_to_string(miserc) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(io_error("cannot read", miserc, &e)),
     };
-    let edit = add_entry(&text, entry_str).map_err(|e| CeilingError {
-        message: format!(
-            "{}: {}; add \"{entry_str}\" to {KEY} by hand",
-            miserc.display(),
-            e.message
-        ),
-        ..e
-    })?;
-    let changed = match edit {
-        Edit::Present => false,
-        Edit::Changed(new_text) => {
-            if !args.dry_run {
-                write(miserc, &new_text)?;
+    let mut entries = Vec::with_capacity(dirs.len());
+    for entry in dirs {
+        let entry_str = entry.to_str().ok_or_else(|| {
+            CeilingError::new(
+                "invalid_path",
+                format!(
+                    "{} is not valid UTF-8 and cannot be written to TOML",
+                    entry.display()
+                ),
+            )
+        })?;
+        let edit = add_entry(&text, entry_str).map_err(|e| CeilingError {
+            message: format!(
+                "{}: {}; add \"{entry_str}\" to {KEY} by hand",
+                miserc.display(),
+                e.message
+            ),
+            ..e
+        })?;
+        let changed = match edit {
+            Edit::Present => false,
+            Edit::Changed(new_text) => {
+                text = new_text;
+                true
             }
-            true
-        }
-    };
+        };
+        entries.push(EntryReport { entry, changed });
+    }
+    let changed = entries.iter().any(|e| e.changed);
+    if changed && !args.dry_run {
+        write(miserc, &text)?;
+    }
     Ok(Report {
         miserc: miserc.to_owned(),
-        entry,
+        entries,
         changed,
         dry_run: args.dry_run,
     })
 }
 
-/// `<main checkout>/.worktrees`, from the shared `.git` directory (for a bare
-/// repository, `<repo.git>/.worktrees`, like the bash script).
-fn ceiling_dir(git: &Git<'_>) -> Result<PathBuf, CeilingError> {
+/// `<main checkout>/.worktrees` and `<main checkout>/.claude/worktrees`, from
+/// the shared `.git` directory (for a bare repository, under `<repo.git>`,
+/// like the bash script).
+fn ceiling_dirs(git: &Git<'_>) -> Result<Vec<PathBuf>, CeilingError> {
     let common = git.common_dir().map_err(|e| {
         if e.downcast_ref::<CommandError>().is_some() {
             CeilingError::new(
@@ -341,7 +359,10 @@ fn ceiling_dir(git: &Git<'_>) -> Result<PathBuf, CeilingError> {
     } else {
         common
     };
-    Ok(root.join(".worktrees"))
+    Ok(vec![
+        root.join(".worktrees"),
+        root.join(".claude").join("worktrees"),
+    ])
 }
 
 fn write(miserc: &Path, text: &str) -> Result<(), CeilingError> {
@@ -437,6 +458,18 @@ mod tests {
     }
 
     #[test]
+    fn adds_a_second_entry_after_the_first() {
+        let once = changed("");
+        match add_entry(&once, "/repo/.claude/worktrees").unwrap() {
+            Edit::Changed(t) => assert_eq!(
+                t,
+                "ceiling_paths = [\"/repo/.worktrees\", \"/repo/.claude/worktrees\"]\n"
+            ),
+            Edit::Present => panic!("expected a change"),
+        }
+    }
+
+    #[test]
     fn a_commented_out_entry_does_not_count() {
         assert_eq!(
             changed("# ceiling_paths = [\"/repo/.worktrees\"]\n"),
@@ -493,13 +526,29 @@ mod tests {
     fn json_report_shape() {
         let report = Report {
             miserc: "/c/miserc.toml".into(),
-            entry: E.into(),
+            entries: vec![
+                EntryReport {
+                    entry: E.into(),
+                    changed: true,
+                },
+                EntryReport {
+                    entry: "/repo/.claude/worktrees".into(),
+                    changed: false,
+                },
+            ],
             changed: true,
             dry_run: false,
         };
         assert_eq!(
             serde_json::to_value(&report).unwrap(),
-            serde_json::json!({"miserc": "/c/miserc.toml", "entry": E, "changed": true})
+            serde_json::json!({
+                "miserc": "/c/miserc.toml",
+                "entries": [
+                    {"entry": E, "changed": true},
+                    {"entry": "/repo/.claude/worktrees", "changed": false},
+                ],
+                "changed": true,
+            })
         );
         let dry = Report {
             dry_run: true,

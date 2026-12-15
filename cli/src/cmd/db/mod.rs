@@ -21,6 +21,8 @@ use clap::{ArgGroup, Args, Subcommand};
 
 use super::{ConfirmArgs, Context, ListFormat, ListOrDryRun, Status};
 pub use crate::cmd::outcome::{Failure, KindExt, finish};
+use crate::model::default_branch;
+use crate::output::write_warnings;
 use crate::sys::git::Git;
 
 #[derive(Debug, Subcommand)]
@@ -108,8 +110,11 @@ pub fn run(command: &DbCommand, ctx: &mut Context<'_>) -> anyhow::Result<Status>
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CurrentBranch {
     pub name: String,
-    /// Whether it is the repository's default branch (`origin/HEAD`).
-    /// Not looked up on `main`, which needs no lookup: always `false` there.
+    /// Whether it is the repository's default branch
+    /// ([`crate::model::default_branch`]: GitHub, else `origin/HEAD`). Only
+    /// looked up by [`current_branch_to_change`] (`delete`, `reset`), and
+    /// never on `main`: always `false` from [`current_branch`] (`sync`,
+    /// `status`), which only need the name.
     pub is_default: bool,
 }
 
@@ -129,7 +134,8 @@ impl CurrentBranch {
     }
 }
 
-/// Reads the current branch of the repository at `ctx.cwd`.
+/// Reads the current branch of the repository at `ctx.cwd`, without looking
+/// up the default branch (no `gh` call): `is_default` is `false`.
 ///
 /// # Errors
 ///
@@ -146,10 +152,30 @@ pub fn current_branch(ctx: &Context<'_>) -> Result<CurrentBranch, Failure> {
                 "HEAD is detached: check out a branch first",
             )
         })?;
-    // An unreadable origin/HEAD means no default branch (`main` is still refused).
-    let is_default =
-        name != "main" && git.default_branch().ok().flatten().as_deref() == Some(name.as_str());
-    Ok(CurrentBranch { name, is_default })
+    Ok(CurrentBranch {
+        name,
+        is_default: false,
+    })
+}
+
+/// [`current_branch`], plus whether it is the default branch, for the
+/// commands that refuse it (`delete`, `reset`). The lookup's warnings (GitHub
+/// unavailable, stale `origin/HEAD`) go to stderr. A default branch that
+/// cannot be read at all counts as none (`main` is still refused).
+///
+/// # Errors
+///
+/// As [`current_branch`]; `output` when stderr cannot be written.
+pub fn current_branch_to_change(ctx: &mut Context<'_>) -> Result<CurrentBranch, Failure> {
+    let mut current = current_branch(ctx)?;
+    if current.name == "main" {
+        return Ok(current);
+    }
+    let git = Git::new(ctx.runner, &ctx.cwd);
+    let found = default_branch::lookup(ctx.runner, &ctx.cwd, &git).unwrap_or_default();
+    write_warnings(ctx.err, &found.warnings).kind("output")?;
+    current.is_default = found.name.as_deref() == Some(current.name.as_str());
+    Ok(current)
 }
 
 /// The Neon project ID, as a [`Failure`].

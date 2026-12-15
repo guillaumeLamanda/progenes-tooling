@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use super::delete::{delete_by_id, target};
 use super::sync::{self, SyncReport, progress};
-use super::{ActionArgs, Failure, current_branch, finish, require_project};
+use super::{ActionArgs, Failure, current_branch_to_change, finish, require_project};
 use crate::cmd::{Context, Status};
 use crate::execute::neon_retry::Sleeper;
 use crate::sys::neon::NeonBranch;
@@ -83,7 +83,7 @@ pub fn reset(
     sleep: &Sleeper<'_>,
 ) -> Result<ResetReport, Failure> {
     let project = require_project(ctx)?;
-    let current = current_branch(ctx)?;
+    let current = current_branch_to_change(ctx)?;
     let (name, found) = target(ctx, &project, &current)?;
     match &found {
         Some(branch) if !dry_run => delete_by_id(ctx, &project, branch, sleep)?,

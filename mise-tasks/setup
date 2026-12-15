@@ -5,7 +5,7 @@ set -euo pipefail
 echo "🔧 Setting up project..."
 
 echo "📦 Installing tools..."
-mise install
+mise install --include-task-tools
 
 echo "🔗 Installing git hooks..."
 hk install --mise
