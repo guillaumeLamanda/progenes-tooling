@@ -1,5 +1,6 @@
 ---
 source: src/cmd/worktree/screen_tests.rs
+assertion_line: 553
 expression: "draw(&mut app, 80, 24).backend()"
 ---
 "worktree cleanup · phoenix  9/9 rows · 2 selected                               "
@@ -25,4 +26,4 @@ expression: "draw(&mut app, 80, 24).backend()"
 "│   M src/file_01.ts                                                           │"
 "└──────────────────────────────────────────────────────────────────────────────┘"
 "                                                                                "
-"Space toggle  Enter apply  Esc cancel                                           "
+"Space toggle  Enter apply  Esc cancel  ↑↓ j k move                              "

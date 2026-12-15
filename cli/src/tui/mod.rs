@@ -9,6 +9,7 @@
 //! - [`filter`]: fuzzy matching (`nucleo-matcher`).
 //! - [`detail`]: scrollable detail pane.
 //! - [`checklist`]: per-row checkable options.
+//! - [`keymap`]: layout-aware navigation keys (qwerty / bépo) and detection.
 //! - [`confirm`]: `y/N` or typed-phrase confirmation dialog.
 //! - [`app`]: [`app::App`] state machine and the [`app::Screen`] trait a
 //!   command implements; keys return an [`app::Effect`] to the caller.
@@ -20,6 +21,7 @@ pub mod checklist;
 pub mod confirm;
 pub mod detail;
 pub mod filter;
+pub mod keymap;
 pub mod table;
 pub mod terminal;
 pub mod theme;

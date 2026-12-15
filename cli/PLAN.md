@@ -84,13 +84,17 @@ cli/
   src/execute.rs        # applique les Action avec re-vérification
   src/envfile.rs        # édition KEY="value" en place, écriture atomique
   src/config.rs         # NEON_PROJECT_ID, NEON_PARENT_BRANCH, DB_ENV_FILE, DB_BRANCH_PREFIX
-  src/tui/{table,filter,detail,confirm,checklist,app,terminal,theme}.rs
+  src/tui/{table,filter,detail,confirm,checklist,app,terminal,theme,keymap}.rs
   tests/                # intégration : vrais dépôts git temporaires + FakeRunner pour gh/neon
 ```
 
 - **Crates** : `clap` (derive), `ratatui`, `crossterm`, `nucleo-matcher`, `serde`/`serde_json`, `anyhow`, `thiserror`,
   `toml_edit`, `url`, `tempfile` ; dev : `insta`, `assert_cmd`, `predicates`. Versions : les dernières au moment de la phase 0.
 - **TUI testable** : état (`App`) + événements → `Effect`, sans terminal ; rendu testé avec `ratatui::backend::TestBackend` + snapshots `insta`.
+- **Clavier** : `tui::keymap::Keymap { Qwerty, Bepo }`, détecté une fois à l'ouverture du TUI
+  (`UiProvider::keymap`, jamais pour `--list`/`--json`) puis `App::with_keymap`. Flèches et `j`/`k`, `J`/`K` toujours ;
+  en bépo `s`/`r` (curseur) et `S`/`R` (détail) en plus. Forçage : `PROGENES_KEYMAP=bepo|qwerty`. Lettres libres pour
+  `db cleanup` : `o`, `A` (aucune lettre de navigation ne les prend).
 - **Sorties non interactives** : toutes les commandes de liste ont `--list` (tableau texte, mêmes colonnes) et `--json`.
   Toutes les commandes destructives ont `--dry-run`. Sans TTY, une commande interactive échoue avec un message clair.
 - **PR** : une seule requête `gh api graphql` avec un alias par branche
@@ -435,3 +439,22 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
     encore propres au worktree : à généraliser si `db cleanup` reproduit le même flux. Un échec de rendu pendant la
     navigation (terminal fermé avant que SIGHUP soit lu) sort en erreur (code 1) plutôt que 129. Essai manuel du mode
     interactif non fait sur un vrai terminal (seulement `--list` sur ce dépôt et les tests `ScriptedUi`).
+- 2026-12-15 — Keymap bépo. `src/tui/keymap.rs` (`Keymap`, `Nav`, `Keymap::detect`), branché via
+  `UiProvider::keymap(runner, err)` (`RealUiProvider` détecte, `NoUi` → qwerty, `ScriptedUi::with_keymap` explicite, qwerty
+  par défaut) puis `App::with_keymap` dans `worktree cleanup` juste avant `open()`.
+  - Détection : (1) `PROGENES_KEYMAP` = `bepo`/`qwerty` (casse ignorée, `bépo` accepté) ; autre valeur → avertissement
+    stderr, ignorée. (2) macOS (`std::env::consts::OS`, paramètre de `detect` pour tester les deux chemins partout) :
+    `defaults read com.apple.HIToolbox AppleCurrentKeyboardLayoutInputSourceID` via `Runner` ; bépo si la sortie contient
+    `bépo`/`bepo` (casse ignorée) ou `PC` (sensible à la casse, comme `is_in_bepo()` de nvim : `French-PC` = clavier bépo
+    matériel). (3) Linux : ligne `variant:` de `setxkbmap -query` contient `bepo`, sinon `XKB_DEFAULT_VARIANT` (seulement
+    si setxkbmap échoue ou n'a pas de ligne variant). (4) Autre OS ou échec → qwerty. Sur ce Mac : `French-PC` → bépo.
+  - Touches : `Keymap::nav(&KeyEvent) -> Option<Nav>` (↑↓ toujours ; `j`/`k`/`J`/`K` toujours ; `s`/`r`/`S`/`R` en bépo ;
+    lettres ignorées avec Ctrl/Alt). Appliqué en navigation (curseur, `S`/`R` défilent le détail), Options (lettres
+    converties en ↑↓ pour la checklist) et Done (défilement du journal ; en qwerty `s` reste « toute autre touche » =
+    quitter). Jamais en saisie : filtre `/` et phrase de confirmation gardent `s`/`r` comme texte. Confirmation y/N :
+    inchangée (↑↓ seulement, toute lettre autre que `y` annule). `Screen::on_key` reste consulté avant (phase 6 : `o`, `A`).
+    Aucune collision : `s`/`r`/`S`/`R` n'étaient liées nulle part.
+  - Aide : popup `?` = `browse_keys(keymap)` (`↑↓ s r (j k)` / `S R (J K)` en bépo) + ligne
+    « Layout: bépo (PROGENES_KEYMAP=qwerty overrides) ». Barre : `j k move` / `s r move` en navigation (après `q quit`, donc
+    `n none` tombe à 80 colonnes dans `worktree cleanup`), `↑↓ j k move` en options, `↑↓ j k scroll` en Done. `BROWSE_KEYS`
+    (const) remplacé par `browse_keys(Keymap)`. Snapshots mis à jour (barres d'aide, popup) + `snapshot_help_bepo_80`.

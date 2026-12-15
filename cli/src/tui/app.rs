@@ -8,9 +8,13 @@
 //!   │ o ──▶ Options ──Enter (apply) / Esc (discard)──▶ Browse
 //!   │ ? ──▶ Help ──any key──▶ Browse
 //!   │ Enter ──▶ Confirm ──cancel──▶ Browse
-//!   │                    └─confirm──▶ Running ──finish()──▶ Done ──any key but ↑↓kj──▶ Effect::Quit
+//!   │                    └─confirm──▶ Running ──finish()──▶ Done ──any key but ↑↓/nav──▶ Effect::Quit
 //!   └ q / Esc (empty filter) / Ctrl-C anywhere ──▶ Effect::Quit
 //! ```
+//!
+//! Navigation letters depend on the [`Keymap`] (`j`/`k` everywhere, plus
+//! `s`/`r` in bépo); they apply in Browse, Options and Done, never in the
+//! text-input modes (Filter, typed-phrase confirmation).
 //!
 //! [`App::handle_key`] only changes state and returns an [`Effect`]; it never
 //! runs anything. On [`Effect::Confirmed`] the caller executes its plan,
@@ -27,6 +31,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
 use super::checklist::{Checklist, ChecklistOutcome};
 use super::confirm::{ConfirmDialog, ConfirmKind, ConfirmOutcome};
 use super::detail::{DetailState, SIDE_BY_SIDE_MIN_WIDTH, render_detail};
+use super::keymap::{Keymap, Nav, OVERRIDE_VAR};
 use super::popup_area;
 use super::table::{ColumnSpec, TableRow, TableState, render_table};
 use super::theme::Theme;
@@ -115,7 +120,8 @@ pub enum Mode {
     Confirm(ConfirmDialog),
     /// The caller is executing; keys are ignored (Ctrl-C excepted).
     Running,
-    /// Execution finished; ↑↓/k/j scroll the log, any other key quits.
+    /// Execution finished; ↑↓ and the move keys scroll the log, any other
+    /// key quits.
     Done,
 }
 
@@ -131,9 +137,20 @@ pub enum Effect {
     Confirmed(Vec<usize>),
 }
 
-/// Full key map, shown by `?`.
-pub const BROWSE_KEYS: [(&str, &str); 13] = [
-    ("↑↓ k j", "move"),
+/// Full key map of `keymap`, shown by `?`.
+#[must_use]
+pub fn browse_keys(keymap: Keymap) -> Vec<(&'static str, &'static str)> {
+    let (moves, scroll) = match keymap {
+        Keymap::Qwerty => ("↑↓ j k", "J K"),
+        Keymap::Bepo => ("↑↓ s r (j k)", "S R (J K)"),
+    };
+    let mut keys = vec![(moves, "move")];
+    keys.extend(BROWSE_KEYS_REST.iter().copied());
+    keys.insert(9, (scroll, "scroll details"));
+    keys
+}
+
+const BROWSE_KEYS_REST: [(&str, &str); 11] = [
     ("PgUp PgDn", "page"),
     ("g G", "first / last row"),
     ("Space Tab", "select / unselect row"),
@@ -142,7 +159,6 @@ pub const BROWSE_KEYS: [(&str, &str); 13] = [
     ("/", "filter (Esc leaves, Esc again clears)"),
     ("o", "options of the row"),
     ("d", "show / hide details"),
-    ("J K", "scroll details"),
     ("Enter", "review and confirm"),
     ("?", "help"),
     ("q Esc", "quit (Ctrl-C always quits)"),
@@ -157,6 +173,7 @@ pub struct App<S: Screen> {
     mode: Mode,
     status: Option<String>,
     theme: Theme,
+    keymap: Keymap,
     show_detail: bool,
     detail: DetailState,
     detail_row: Option<usize>,
@@ -174,6 +191,7 @@ impl<S: Screen> App<S> {
             mode: Mode::Browse,
             status: None,
             theme,
+            keymap: Keymap::default(),
             show_detail: true,
             detail: DetailState::default(),
             detail_row: None,
@@ -181,6 +199,19 @@ impl<S: Screen> App<S> {
             log: Vec::new(),
             log_scroll: 0,
         }
+    }
+
+    /// Uses `keymap` for navigation keys and help (default qwerty).
+    #[must_use]
+    pub fn with_keymap(mut self, keymap: Keymap) -> Self {
+        self.keymap = keymap;
+        self
+    }
+
+    /// Active key map.
+    #[must_use]
+    pub fn keymap(&self) -> Keymap {
+        self.keymap
     }
 
     /// Current mode.
@@ -204,6 +235,12 @@ impl<S: Screen> App<S> {
     #[must_use]
     pub fn show_detail(&self) -> bool {
         self.show_detail
+    }
+
+    /// First line shown in the detail pane.
+    #[must_use]
+    pub fn detail_scroll(&self) -> u16 {
+        self.detail.scroll()
     }
 
     /// Switches to [`Mode::Running`] with an empty log titled `title`.
@@ -266,9 +303,22 @@ impl<S: Screen> App<S> {
             }
         }
         self.status = None;
+        if let Some(nav) = self.keymap.nav(&key) {
+            match nav {
+                Nav::Up => self.table.up(),
+                Nav::Down => self.table.down(),
+                Nav::DetailDown => {
+                    let lines = self
+                        .table
+                        .current()
+                        .map_or(0, |row| self.screen.detail(row).len());
+                    self.detail.scroll_down(1, lines);
+                }
+                Nav::DetailUp => self.detail.scroll_up(1),
+            }
+            return (Mode::Browse, Effect::Continue);
+        }
         match key.code {
-            KeyCode::Up | KeyCode::Char('k') => self.table.up(),
-            KeyCode::Down | KeyCode::Char('j') => self.table.down(),
             KeyCode::PageUp => self.table.page_up(),
             KeyCode::PageDown => self.table.page_down(),
             KeyCode::Home | KeyCode::Char('g') => self.table.home(),
@@ -289,14 +339,6 @@ impl<S: Screen> App<S> {
             KeyCode::Char('/') => return (Mode::Filter, Effect::Continue),
             KeyCode::Char('o') => return (self.open_options(), Effect::Continue),
             KeyCode::Char('d') => self.show_detail = !self.show_detail,
-            KeyCode::Char('J') => {
-                let lines = self
-                    .table
-                    .current()
-                    .map_or(0, |row| self.screen.detail(row).len());
-                self.detail.scroll_down(1, lines);
-            }
-            KeyCode::Char('K') => self.detail.scroll_up(1),
             KeyCode::Enter => return (self.open_review(), Effect::Continue),
             KeyCode::Char('?') => return (Mode::Help, Effect::Continue),
             KeyCode::Char('q') => return (Mode::Browse, Effect::Quit),
@@ -347,6 +389,12 @@ impl<S: Screen> App<S> {
 
     fn options_key(&mut self, key: KeyEvent, row_id: usize, mut checklist: Checklist) -> Mode {
         self.status = None;
+        // The checklist knows ↑↓ (and j/k); layout letters become arrows.
+        let key = match self.keymap.nav(&key) {
+            Some(Nav::Up) => KeyEvent::from(KeyCode::Up),
+            Some(Nav::Down) => KeyEvent::from(KeyCode::Down),
+            _ => key,
+        };
         match checklist.handle_key(key) {
             ChecklistOutcome::Pending(status) => {
                 self.status = status;
@@ -400,11 +448,11 @@ impl<S: Screen> App<S> {
     }
 
     fn done_key(&mut self, key: KeyEvent) -> (Mode, Effect) {
-        match key.code {
-            KeyCode::Up | KeyCode::Char('k') => {
+        match self.keymap.nav(&key) {
+            Some(Nav::Up) => {
                 self.log_scroll = (self.log_scroll + 1).min(self.log.len().saturating_sub(1));
             }
-            KeyCode::Down | KeyCode::Char('j') => {
+            Some(Nav::Down) => {
                 self.log_scroll = self.log_scroll.saturating_sub(1);
             }
             _ => return (Mode::Done, Effect::Quit),
@@ -548,6 +596,7 @@ impl<S: Screen> App<S> {
                     ("Enter", "review"),
                     ("?", "help"),
                     ("q", "quit"),
+                    (self.keymap.move_keys(), "move"),
                 ];
                 keys.extend(self.screen.help());
                 keys.push(("n", "none"));
@@ -559,9 +608,12 @@ impl<S: Screen> App<S> {
                 ("Enter/Esc", "done"),
                 ("Ctrl-U", "clear"),
             ],
-            Mode::Options { .. } => {
-                vec![("Space", "toggle"), ("Enter", "apply"), ("Esc", "cancel")]
-            }
+            Mode::Options { .. } => vec![
+                ("Space", "toggle"),
+                ("Enter", "apply"),
+                ("Esc", "cancel"),
+                (self.keymap.move_hint(), "move"),
+            ],
             Mode::Help => vec![("any key", "close")],
             Mode::Confirm(dialog) => match dialog.kind() {
                 ConfirmKind::YesNo => vec![("y", "confirm"), ("other", "cancel"), ("↑↓", "scroll")],
@@ -570,7 +622,7 @@ impl<S: Screen> App<S> {
                 }
             },
             Mode::Running => vec![("", "running…")],
-            Mode::Done => vec![("any key", "exit"), ("↑↓", "scroll")],
+            Mode::Done => vec![("any key", "exit"), (self.keymap.move_hint(), "scroll")],
         }
     }
 
@@ -600,9 +652,8 @@ impl<S: Screen> App<S> {
     }
 
     fn render_help_popup(&self, area: Rect, buf: &mut Buffer) {
-        let keys: Vec<(&str, &str)> = BROWSE_KEYS
-            .iter()
-            .copied()
+        let keys: Vec<(&str, &str)> = browse_keys(self.keymap)
+            .into_iter()
             .chain(self.screen.help())
             .collect();
         let key_width = keys
@@ -610,7 +661,7 @@ impl<S: Screen> App<S> {
             .map(|(k, _)| super::table::display_width(k))
             .max()
             .unwrap_or(0);
-        let lines: Vec<Line<'static>> = keys
+        let mut lines: Vec<Line<'static>> = keys
             .iter()
             .map(|(key, description)| {
                 let pad = key_width - super::table::display_width(key);
@@ -620,6 +671,18 @@ impl<S: Screen> App<S> {
                 ])
             })
             .collect();
+        let other = match self.keymap {
+            Keymap::Qwerty => "bepo",
+            Keymap::Bepo => "qwerty",
+        };
+        lines.push(Line::raw(""));
+        lines.push(Line::styled(
+            format!(
+                "Layout: {} ({OVERRIDE_VAR}={other} overrides)",
+                self.keymap.name()
+            ),
+            self.theme.dim(),
+        ));
         let width = lines.iter().map(Line::width).max().unwrap_or(0) + 4;
         let popup = popup_area(area, width, lines.len() + 2);
         Clear.render(popup, buf);

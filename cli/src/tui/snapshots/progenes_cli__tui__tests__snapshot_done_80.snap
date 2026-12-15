@@ -1,5 +1,6 @@
 ---
 source: src/tui/tests.rs
+assertion_line: 606
 expression: "draw(&mut app, 80, 10).backend()"
 ---
 "worktree cleanup  5/5 rows · 0 selected                                         "
@@ -11,4 +12,4 @@ expression: "draw(&mut app, 80, 10).backend()"
 "│                                                                              │"
 "└──────────────────────────────────────────────────────────────────────────────┘"
 "                                                                                "
-"any key exit  ↑↓ scroll                                                         "
+"any key exit  ↑↓ j k scroll                                                     "

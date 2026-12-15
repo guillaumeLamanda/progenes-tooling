@@ -12,6 +12,7 @@ use ratatui::text::Line;
 use super::app::{App, Effect, Mode, Review, Screen, ScreenKey};
 use super::checklist::{Checklist, ChecklistItem};
 use super::confirm::ConfirmKind;
+use super::keymap::Keymap;
 use super::table::{Cell, ColumnSpec, TableRow, TableState};
 use super::theme::Theme;
 
@@ -406,6 +407,90 @@ fn help_and_detail_toggles() {
     assert!(!app.show_detail());
 }
 
+// ---- key maps ----------------------------------------------------------
+
+fn bepo() -> App<DemoScreen> {
+    app().with_keymap(Keymap::Bepo)
+}
+
+#[test]
+fn bepo_moves_with_s_r_and_scrolls_details_with_shift() {
+    let mut app = bepo();
+    press(&mut app, &[ch('s'), ch('s')]);
+    assert_eq!(app.table.cursor(), 2);
+    press(&mut app, &[ch('r')]);
+    assert_eq!(app.table.cursor(), 1);
+    // qwerty letters keep working.
+    press(&mut app, &[ch('j'), ch('k')]);
+    assert_eq!(app.table.cursor(), 1);
+    press(&mut app, &[ch('S'), ch('S')]);
+    assert_eq!(app.detail_scroll(), 2);
+    press(&mut app, &[ch('R')]);
+    assert_eq!(app.detail_scroll(), 1);
+    press(&mut app, &[ch('J'), ch('K'), ch('K')]);
+    assert_eq!(app.detail_scroll(), 0);
+    assert_eq!(app.mode(), &Mode::Browse);
+    assert!(app.table.selected_ids().is_empty());
+}
+
+#[test]
+fn qwerty_ignores_s_r() {
+    let mut app = app();
+    press(&mut app, &[ch('s'), ch('S'), ch('r'), ch('R')]);
+    assert_eq!(app.table.cursor(), 0);
+    assert_eq!(app.detail_scroll(), 0);
+    assert_eq!(app.mode(), &Mode::Browse);
+    assert!(app.table.selected_ids().is_empty());
+    press(&mut app, &[ch('J')]);
+    assert_eq!(app.detail_scroll(), 1);
+}
+
+#[test]
+fn bepo_moves_in_options_and_done() {
+    let mut app = bepo();
+    press(&mut app, &[ch('s'), ch('o'), ch('s')]);
+    let Mode::Options { checklist, .. } = app.mode() else {
+        panic!("not in options: {:?}", app.mode());
+    };
+    assert_eq!(checklist.cursor(), 1);
+    press(&mut app, &[ch('r'), ch(' '), key(KeyCode::Enter)]);
+    assert_eq!(app.screen.delete_branch.get(&1), Some(&false));
+
+    app.start_running("Removing");
+    app.push_log(Line::raw("a"));
+    app.push_log(Line::raw("b"));
+    app.finish("done");
+    assert_eq!(app.handle_key(ch('r')), Effect::Continue);
+    assert_eq!(app.handle_key(ch('s')), Effect::Continue);
+    assert_eq!(app.handle_key(ch('x')), Effect::Quit);
+    // In qwerty, `s` is "any other key".
+    let mut app = self::app();
+    app.start_running("Removing");
+    app.finish("done");
+    assert_eq!(app.handle_key(ch('s')), Effect::Quit);
+}
+
+#[test]
+fn s_r_are_text_in_filter_and_phrase_in_every_keymap() {
+    for keymap in [Keymap::Qwerty, Keymap::Bepo] {
+        let mut app = app().with_keymap(keymap);
+        press(&mut app, &[ch('/')]);
+        type_text(&mut app, "sRrS");
+        assert_eq!(app.table.query(), "sRrS", "{keymap:?}");
+        assert_eq!(app.mode(), &Mode::Filter);
+        press(&mut app, &[key(KeyCode::Esc), key(KeyCode::Esc)]);
+        assert_eq!(app.table.query(), "");
+
+        press(&mut app, &[ch('j'), ch(' '), key(KeyCode::Enter)]);
+        type_text(&mut app, "discard changes");
+        assert_eq!(
+            app.handle_key(key(KeyCode::Enter)),
+            Effect::Confirmed(vec![1]),
+            "{keymap:?}"
+        );
+    }
+}
+
 #[test]
 fn done_mode_quits_on_any_key_but_scrolling() {
     let mut app = app();
@@ -499,6 +584,13 @@ fn snapshot_options_80() {
 #[test]
 fn snapshot_help_80() {
     let mut app = app();
+    press(&mut app, &[ch('?')]);
+    assert_snapshot!(draw(&mut app, 80, 24).backend());
+}
+
+#[test]
+fn snapshot_help_bepo_80() {
+    let mut app = bepo();
     press(&mut app, &[ch('?')]);
     assert_snapshot!(draw(&mut app, 80, 24).backend());
 }

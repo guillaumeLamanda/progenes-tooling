@@ -22,6 +22,7 @@
 //! the UI is dropped, so default signal behaviour applies outside the TUI.
 
 use std::collections::VecDeque;
+use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -33,7 +34,9 @@ use ratatui::{Frame, Terminal};
 use signal_hook::SigId;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
+use crate::sys::exec::Runner;
 use crate::tui::app::{App, Effect, Screen};
+use crate::tui::keymap::Keymap;
 use crate::tui::terminal::{TerminalGuard, ensure_tty};
 
 /// One input of the UI loop.
@@ -86,6 +89,10 @@ pub trait UiProvider {
     ///
     /// No terminal, or the terminal or signal handlers cannot be set up.
     fn open(&mut self) -> anyhow::Result<Box<dyn Ui + '_>>;
+
+    /// Keyboard layout of the TUI, resolved once just before [`Self::open`]
+    /// (never for `--list` / `--json`). Warnings go to `err`.
+    fn keymap(&self, runner: &dyn Runner, err: &mut dyn Write) -> Keymap;
 }
 
 /// Whether `key` is a Ctrl-C press.
@@ -109,6 +116,11 @@ impl UiProvider for RealUiProvider {
 
     fn open(&mut self) -> anyhow::Result<Box<dyn Ui + '_>> {
         Ok(Box::new(RealUi::open()?))
+    }
+
+    fn keymap(&self, runner: &dyn Runner, err: &mut dyn Write) -> Keymap {
+        let env = |name: &str| std::env::var(name).ok();
+        Keymap::detect(runner, std::env::consts::OS, &env, err)
     }
 }
 
@@ -242,6 +254,10 @@ impl UiProvider for NoUi {
         self.check()?;
         bail!("no terminal")
     }
+
+    fn keymap(&self, _runner: &dyn Runner, _err: &mut dyn Write) -> Keymap {
+        Keymap::Qwerty
+    }
 }
 
 // ---- scripted (tests) ----------------------------------------------------
@@ -255,6 +271,7 @@ pub struct ScriptedUi {
     /// returns `signal`.
     signal_on_poll: Option<(usize, i32)>,
     polls: usize,
+    keymap: Keymap,
     /// Text of every drawn frame (lines without trailing spaces).
     pub frames: Vec<String>,
     /// How many times the UI was opened.
@@ -271,9 +288,17 @@ impl ScriptedUi {
             inputs: VecDeque::new(),
             signal_on_poll: None,
             polls: 0,
+            keymap: Keymap::Qwerty,
             frames: Vec::new(),
             opened: 0,
         }
+    }
+
+    /// Uses `keymap` instead of the default qwerty (no detection in tests).
+    #[must_use]
+    pub fn with_keymap(mut self, keymap: Keymap) -> Self {
+        self.keymap = keymap;
+        self
     }
 
     /// Appends a key press without modifiers.
@@ -342,6 +367,10 @@ impl UiProvider for ScriptedUi {
         self.opened += 1;
         let terminal = Terminal::new(TestBackend::new(self.width, self.height))?;
         Ok(Box::new(ScriptedSession { ui: self, terminal }))
+    }
+
+    fn keymap(&self, _runner: &dyn Runner, _err: &mut dyn Write) -> Keymap {
+        self.keymap
     }
 }
 

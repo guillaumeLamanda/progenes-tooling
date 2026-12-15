@@ -12,6 +12,7 @@ use progenes_cli::cmd::interactive::ScriptedUi;
 use progenes_cli::config::Config;
 use progenes_cli::model::worktree::scan_worktrees;
 use progenes_cli::sys::exec::Output;
+use progenes_cli::tui::keymap::Keymap;
 use progenes_cli::{Cli, Context, Status};
 use ratatui::crossterm::event::KeyCode;
 
@@ -184,6 +185,46 @@ fn removes_selected_dirty_and_locked_worktrees_with_their_branches() {
     assert!(
         out.contains("✓ git worktree remove --force --force"),
         "{out}"
+    );
+}
+
+#[test]
+fn bepo_keymap_navigates_with_s_and_types_r_in_the_phrase() {
+    let f = fixture();
+    let t = &f.t;
+    let ids = ids(&f, &t.repo, &[&f.dirty, &f.locked]);
+    let mut ui = ScriptedUi::new(100, 30).with_keymap(Keymap::Bepo);
+    for &id in &ids {
+        ui = ui
+            .key(KeyCode::Char('g'))
+            .repeat(KeyCode::Char('s'), id)
+            .key(KeyCode::Char(' '));
+    }
+    let mut ui = ui
+        .key(KeyCode::Char('?'))
+        .key(KeyCode::Char('x'))
+        .key(KeyCode::Enter)
+        .text("remove locked")
+        .key(KeyCode::Enter)
+        .key(KeyCode::Char('r'))
+        .key(KeyCode::Char('q'));
+    let (result, _, _) = run(&f, &t.repo, CLEANUP, &mut ui);
+    assert_eq!(result.unwrap(), Status::Success);
+    assert_eq!(ui.remaining(), 0);
+    assert!(!t.has_worktree(&f.dirty) && !t.has_worktree(&f.locked));
+    assert!(t.has_worktree(&f.clean));
+    assert!(
+        ui.frames.iter().any(|frame| frame.contains("Layout: bépo")),
+        "help shows the layout"
+    );
+    // The scripted UI never runs the layout detection.
+    f.runner.fake.assert_no_unexpected();
+    assert!(
+        !f.runner
+            .fake
+            .call_lines()
+            .iter()
+            .any(|l| l.starts_with("defaults") || l.starts_with("setxkbmap"))
     );
 }
 

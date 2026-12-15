@@ -1,5 +1,6 @@
 ---
 source: src/cmd/worktree/screen_tests.rs
+assertion_line: 543
 expression: "draw(&mut browsing(), 160, 22).backend()"
 ---
 "worktree cleanup · phoenix  9/9 rows · 2 selected                                                                                                               "
@@ -23,4 +24,4 @@ expression: "draw(&mut browsing(), 160, 22).backend()"
 "                                                                                                   │upstream: 3 ahead, 1 behind                                │"
 "                                                                                                   └───────────────────────────────────────────────────────────┘"
 "                                                                                                                                                                "
-"Space select  a all  / filter  o options  Enter review  ? help  q quit  n none                                                                                  "
+"Space select  a all  / filter  o options  Enter review  ? help  q quit  j k move  n none                                                                        "

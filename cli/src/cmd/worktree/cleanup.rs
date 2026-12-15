@@ -64,7 +64,9 @@ fn interactive(
 ) -> anyhow::Result<Status> {
     let warnings = inventory.warnings.join(" · ");
     let rows = inventory.rows.clone();
-    let mut app = App::new(WorktreeScreen::new(inventory, dry_run), rows, theme);
+    let keymap = ctx.ui.keymap(ctx.runner, ctx.err);
+    let mut app =
+        App::new(WorktreeScreen::new(inventory, dry_run), rows, theme).with_keymap(keymap);
     if !warnings.is_empty() {
         app.set_status(warnings);
     }

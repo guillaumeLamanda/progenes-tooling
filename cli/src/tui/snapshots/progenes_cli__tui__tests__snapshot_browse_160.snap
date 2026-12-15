@@ -1,5 +1,6 @@
 ---
 source: src/tui/tests.rs
+assertion_line: 524
 expression: "draw(&mut browsing(), 160, 16).backend()"
 ---
 "worktree cleanup  5/5 rows · 1 selected                                                                                                                         "
@@ -17,4 +18,4 @@ expression: "draw(&mut browsing(), 160, 16).backend()"
 "                                                                                                   │                                                           │"
 "                                                                                                   └───────────────────────────────────────────────────────────┘"
 "                                                                                                                                                                "
-"Space select  a all  / filter  o options  Enter review  ? help  q quit  u unmerged  n none                                                                      "
+"Space select  a all  / filter  o options  Enter review  ? help  q quit  j k move  u unmerged  n none                                                            "
