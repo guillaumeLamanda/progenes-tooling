@@ -227,7 +227,7 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - `toml_edit` sur `miserc.toml` (`MISE_CONFIG_DIR` > `XDG_CONFIG_HOME/mise` > `~/.config/mise`), gère tableau multi-ligne, idempotent.
   - Critère : parité avec `tests/worktree-ceiling.sh` + cas multi-ligne. `--json` (`{"miserc", "entry", "changed"}`) et `--dry-run`.
 
-- [ ] **Phase 9 — Distribution et bascule**
+- [ ] **Phase 9 — Distribution et bascule** (code fait ; reste tag `v3.0.0`, release et essai dans phoenix)
   - Workflow de release sur tag `v*` : build matrice, archives nommées pour la détection d'assets du backend `github:` de mise (à vérifier dans la doc mise).
   - Relais `mise-tasks/**` : `exec progenes <cmd> "$@"`, en gardant `#MISE description/alias/interactive/raw_args`.
     Épingler le binaire : vérifier si une file task peut déclarer `#MISE tools=…` ; sinon documenter l'ajout à `[tools]` côté projets.
@@ -663,3 +663,20 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - Vérifié à la main sur un dépôt temporaire (worktree unmerged + dirty) : dry-run JSON → phrase `discard changes`, `--yes`
     → code 2 `confirmation_required`, `--confirm "discard changes"` → retiré, branche supprimée, code 0.
   - Points ouverts pour la phase 9 : le README doit renvoyer vers `cli/AGENTS.md`.
+- 2026-12-15 — Phase 9 (code) terminée ; release et essai consommateur à faire. `.github/workflows/release.yml`,
+  `mise-tasks/_progenes.sh`, `scripts/check-version` ; relais `worktree:*`/`db:*` ; `cli/Cargo.toml` en 3.0.0 ; suppression de
+  `mise-tasks/db/_neon.sh`, `tests/*.sh`, `tests/fixtures/`, tâche `test:bash`, `fzf`. 215 tests unitaires, 93 d'intégration.
+  - Release (tag `v*`) : job `check` (tag = `v` + version de Cargo.toml, relais épinglés sur la même version), runners natifs
+    (`macos-15` : aarch64 et x86_64 croisé, non exécuté ; `ubuntu-24.04`/`-arm` : `*-unknown-linux-musl` statiques), Rust via
+    mise, test `progenes --version` = tag. Assets `progenes-tooling-<tag>-<triple>.tar.gz` (binaire seul) + `checksums.txt` ;
+    `gh release create --verify-tag --generate-notes`, `contents: write` sur ce seul job. Détection d'assets du backend
+    `github:` vérifiée dans la doc mise et `asset_matcher.rs`.
+  - Relais : `#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.0"}` (version du binaire = ref de l'include ;
+    `lint:version` garde Cargo.toml et les 8 épinglages alignés), `raw_args=true` partout, `interactive=true` sur les deux
+    `cleanup` (pas de TTY exigé, vérifié avec `</dev/null`). `relay` fait `exec progenes …`, sinon code 127 (+ JSON
+    `progenes_not_found` sous `--json`). Build locale : `MISE_DISABLE_TOOLS=github:guillaumeLamanda/progenes-tooling` + PATH.
+  - `setup` et `neon-cleanup.yml` inchangés. Tests de parité ajoutés (verrou tardif, chemin avec espaces/tabulations/retours).
+  - README : tâches, installation, risques/confirmations, « Usage by agents » → `cli/AGENTS.md`, migration v3.0.0.
+  - Points ouverts : tag `v3.0.0` + release ; essai dans phoenix (critère) ; x86_64 macOS jamais exécuté ; premier lancement
+    d'une tâche = accès GitHub (limite de taux sans token) ; pas d'attestations de build ; `db sync` sur une branche par
+    défaut ≠ `main` tire Vercel (à valider par l'utilisateur).
