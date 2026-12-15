@@ -138,13 +138,14 @@ cli/
   en bépo `s`/`r` (curseur) et `S`/`R` (détail) en plus. Forçage : `PROGENES_KEYMAP=bepo|qwerty`. Lettres libres pour
   `db cleanup` : `o`, `A` (aucune lettre de navigation ne les prend).
 - **Sorties non interactives** : toutes les commandes de liste ont `--list` (tableau texte, mêmes colonnes) et `--json`.
-  Toutes les commandes destructives ont `--dry-run`. Sans TTY, une commande interactive échoue avec un message clair.
+  Toutes les commandes destructives ont `--dry-run`. Sans TTY et sans sélection, une commande interactive échoue (code 2) avec un message clair.
 - **PR** : une seule requête `gh api graphql` avec un alias par branche
   (`pullRequests(headRefName:, states: [OPEN, CLOSED, MERGED], first: 10, orderBy: {field: UPDATED_AT, direction: DESC})`),
   filtrer `isCrossRepository == false`, garder la plus récente. Échec → état `unknown`, jamais `none`.
 - **Nom de branche Neon** : `DB_BRANCH_PREFIX` (défaut `preview/`) + branche git, caractères hors `[A-Za-z0-9/._-]` → `-`
   (parité avec `neon_branch_name`, cas de `tests/neon-lib.sh`).
-- **Codes de sortie** : 0 succès/annulation, 1 erreur ou au moins un échec de suppression, 130/143 sur signal.
+- **Codes de sortie** : 0 succès/annulation, 1 erreur ou au moins un échec de suppression, 2 usage invalide / sélection invalide /
+  confirmation manquante / mode interactif sans TTY (phase 7b), 130/143 sur signal.
 
 ### Colonnes
 
@@ -212,7 +213,7 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - Mode agent : `--json` partout (`status`, `list`, et rapport de `sync`/`delete`/`reset`), `--dry-run` sur `delete`/`reset`/`sync`,
     aucune invite (parité scripts).
 
-- [ ] **Phase 7b — Mode agent sur `worktree cleanup` et `db cleanup`** (D7)
+- [x] **Phase 7b — Mode agent sur `worktree cleanup` et `db cleanup`** (D7)
   - Flags `--select`, `--keep-branch`, `--keep-neon`, `--orphans`, `--archived`, `--yes`, `--confirm` ; plan et exécution
     réutilisent `plan.rs` / `execute_with` / `db::plan::execute` (aucune règle dupliquée).
   - `--dry-run --json`, rapport JSON, erreurs JSON globales (dans `main.rs`/`run` : toute erreur sous `--json` → document
@@ -641,3 +642,24 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
     `list` : `BRANCH ID STATE FLAGS PARENT CREATED UPDATED`, JSON `{project_id, branches}`.
   - Points ouverts : `sync` sur une branche par défaut ≠ `main` tire Vercel (bash : `main` seulement) ; refus/introuvable en
     code 1 ; `Failure`/`finish` à remonter en global en 7b ; pas d'essai réel Neon/Vercel.
+- 2026-12-15 — Phase 7b terminée (mode agent, D7). `src/cmd/{outcome,agent}.rs`, `src/cmd/{worktree,db}/agent.rs`,
+  `cli/AGENTS.md`, `tests/agent.rs` (17 tests) ; 215 tests unitaires, 91 d'intégration. Aucune dépendance, aucun snapshot modifié.
+  - Erreurs : `cmd::outcome::{Failure { kind, error, status: Failed|Usage, details }, KindExt, finish, fail, fail_any}` (remontés
+    de `cmd/db/mod.rs`) ; `cmd::run` rattrape tout ce qui s'échappe sous `--json` (kind `error` si non taggé) ; `main` :
+    `try_parse`, erreur clap avec `--json` → `{"error": {"kind": "usage"}}` code 2. `worktree ceiling` passe par `finish`.
+  - `Status::Usage` = code 2 : usage, `invalid_selection` (introuvable, ambigu, primary, ID Neon non supprimable),
+    `confirmation_required` (+ `confirmation`, `risks` par item), `no_tty`, `--dry-run --json` sans sélection.
+  - Clap : `ListOrDryRun` sans groupe exclusif (`--list` exclut le reste) ; `ConfirmArgs { yes, confirm }` exclusifs entre eux et
+    avec `--dry-run`, `requires = "selection"`. `--json` seul = inventaire inchangé.
+  - `worktree cleanup --select` (chemin canonicalisé, ou normalisation lexicale + plus long ancêtre existant pour un prunable ;
+    ou nom exact de branche), `--keep-branch`/`--keep-neon` indépendants ; `build_plan` + `execute_with` avec `Progress` sur stderr.
+    `db cleanup --select/--orphans/--archived` (prédicats `picked_by_orphans`/`picked_by_archived` extraits de l'écran) ;
+    `NeonPlan::new` + `db::plan::execute`.
+  - Confirmation (`agent::check_confirmation`) : `y` → `--yes` ou n'importe quel `--confirm` ; phrase → `--confirm` exact. La
+    phrase est celle du plan recalculé au lancement (un état qui empire depuis le dry-run redemande la phrase).
+  - JSON : dry-run `{dry_run, items, risks, confirmation, warnings}` ; rapport `{summary, items, warnings}`, `status`
+    done/failed/refused/not_run, actions avec `outcome`. Signaux sans TUI : `interactive::SignalFlags`, code 128 + signal.
+  - Découverte : `LONG_ABOUT` racine, `after_long_help` partout (parcours `--dry-run --json` → `--confirm`), `cli/AGENTS.md`.
+  - Vérifié à la main sur un dépôt temporaire (worktree unmerged + dirty) : dry-run JSON → phrase `discard changes`, `--yes`
+    → code 2 `confirmation_required`, `--confirm "discard changes"` → retiré, branche supprimée, code 0.
+  - Points ouverts pour la phase 9 : le README doit renvoyer vers `cli/AGENTS.md`.
