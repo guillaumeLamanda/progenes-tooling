@@ -7,6 +7,7 @@ pub mod model;
 pub mod output;
 pub mod plan;
 pub mod sys;
+pub mod tui;
 
 pub use cmd::{Cli, Context};
 

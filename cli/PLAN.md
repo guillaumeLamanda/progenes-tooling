@@ -63,6 +63,7 @@ Les tâches mise restent (mêmes noms, mêmes alias) et deviennent des relais ve
 - `unmerged` = pas de PR fusionnée dont la tête = HEAD local (`none`, `unknown`, `open`, `closed`, `merged*`), ou état
   de fusion de la branche inconnu. Une PR fusionnée correspondante suffit même si la branche n'est pas ancêtre de la
   branche par défaut (squash merge) : la branche part alors en `-D` **sans** phrase `unmerged` (la PR contient tout).
+  Règle confirmée par l'utilisateur le 2026-12-15.
 - Statut illisible = `dirty`, sauf pour un worktree `prunable` (dossier absent, rien à perdre).
 - La branche locale par défaut (`main`, `master`, branche par défaut du dépôt) n'est **jamais** supprimée, ni sa branche
   Neon. La branche Neon suit les mêmes refus que la branche locale (détachée, par défaut, extraite ailleurs).
@@ -83,7 +84,7 @@ cli/
   src/execute.rs        # applique les Action avec re-vérification
   src/envfile.rs        # édition KEY="value" en place, écriture atomique
   src/config.rs         # NEON_PROJECT_ID, NEON_PARENT_BRANCH, DB_ENV_FILE, DB_BRANCH_PREFIX
-  src/tui/{table,filter,detail,confirm,app}.rs
+  src/tui/{table,filter,detail,confirm,checklist,app,terminal,theme}.rs
   tests/                # intégration : vrais dépôts git temporaires + FakeRunner pour gh/neon
 ```
 
@@ -136,7 +137,7 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - `worktree cleanup --list/--json`, `db cleanup --list/--json` opérationnels.
   - Critère : tests purs de classification et de plan couvrant chaque ligne du tableau des risques.
 
-- [ ] **Phase 4 — Composants TUI génériques**
+- [x] **Phase 4 — Composants TUI génériques**
   - Table : largeurs min/max par colonne, répartition de l'espace restant, troncature `…` (largeur Unicode), en-tête aligné, couleurs par risque.
   - Filtre `nucleo`, multi-sélection (espace/Tab), sélection des visibles, panneau de détail, barre d'aide.
   - Dialogue de confirmation : `y/N` ou saisie exacte d'une phrase ; options cochables par ligne.
@@ -306,7 +307,78 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
     `sys` : `Serialize` ajouté à `FileStatus`/`ChangedFile`/`CommitInfo`, module `sys::serde_path` (crate-privé).
   - Tests : `tests/common::MixedRunner` (git réel isolé, autres programmes sur `FakeRunner`, réponses GraphQL construites
     depuis `set_pr`), `TestRepo::{rev, has_worktree, has_branch}`.
-  - Points ouverts : règle squash merge ci-dessus (à valider par l'utilisateur, elle assouplit la règle `-D` ⇒ `unmerged`) ;
+  - Points ouverts : règle squash merge ci-dessus (~~à valider~~ **confirmée par l'utilisateur le 2026-12-15**, elle assouplit la règle `-D` ⇒ `unmerged`) ;
     `is_merged` compare à la branche par défaut **locale** (absente → `None` → `unmerged` + `-D`) alors que `git branch -d`
     regarde l'amont de la branche : un `-d` peut encore être refusé (échec propre, rapporté) ; `LAST COMMIT` en UTC ;
     les colonnes `--list` ne tronquent rien (sujets longs) ; GitHub indisponible n'empêche pas `db cleanup --list`.
+- 2026-12-15 — Phase 4 terminée. `src/tui/{mod,theme,table,filter,detail,checklist,confirm,app,terminal}.rs`,
+  `src/tui/tests.rs` (écran de démo, transitions + 10 snapshots `insta` commités dans `src/tui/snapshots/`) ; 57 tests TUI
+  (126 tests unitaires au total). Dépendances : `ratatui` 0.30.2 (`default-features = false`, features `crossterm`,
+  `layout-cache`, `underline-color` ; crossterm 0.29 utilisé via `ratatui::crossterm`, pas de dépendance directe),
+  `nucleo-matcher` 0.3.1 ; dev : `insta` 1.49.0. Aucun module existant modifié hors `lib.rs` (`pub mod tui`).
+  - Le squash merge (point ouvert de la phase 3) est **confirmé par l'utilisateur** (2026-12-15), voir Règles de sécurité.
+  - API à utiliser en phases 5/6 :
+    - `table` : `ColumnSpec::new(header, min)` + `.max(n)`, `.priority(p)` (plus bas = masqué/rétréci d'abord),
+      `.right()`, `.grow()` (`const fn`, utilisables dans un `const COLUMNS: [ColumnSpec; N]`). `Cell::new(text).style(s)`
+      (couleur de risque fournie par l'appelant). `trait TableRow { id, cells, search_text, selectable -> Result<(), raison> }`.
+      `layout_columns(specs, rows, largeur) -> Vec<Option<u16>>`, `truncate`, `fit`, `display_width`, `GUTTER = 2`,
+      `MARKER_WIDTH = 3`. `TableState<T>` : `new(rows)`, `rows`, `visible_rows`, `current`, `set_query`, `up/down/page_up/
+      page_down/home/end`, `toggle_current -> Result<bool, raison>`, `select_all_visible`, `select_visible_where(préd)`
+      (raccourcis orphelines/archivées), `clear_selection`, `selected_ids` (`BTreeSet` d'ids), `selected_rows`,
+      `hidden_selected`. `render_table(area, buf, &mut state, specs, theme, focused)`.
+    - `filter::filter_indices(query, haystacks)` : vide = ordre d'origine ; sinon score décroissant, égalités dans l'ordre
+      d'origine ; casse « smart » ; syntaxe nucleo (`^`, `$`, `'`, `!`, atomes séparés par des espaces).
+    - `checklist` : `Checklist::new(titre, vec![ChecklistItem::new(label, coché), ChecklistItem::disabled(label, coché,
+      raison)])`, `checked(i)`, `toggle`, `handle_key -> ChecklistOutcome { Pending(Option<status>), Apply, Cancel }`.
+    - `confirm` : `ConfirmKind { YesNo, Phrase(String) }`, `ConfirmKind::from_confirmation(Confirmation) -> Option`
+      (`None` pour `Confirmation::None`), `ConfirmDialog::new(titre, corps: Vec<Line>, kind)`,
+      `handle_key -> ConfirmOutcome { Pending, Confirmed, Cancelled }`.
+    - `app` : un écran implémente `trait Screen { type Row: TableRow; title; columns -> &[ColumnSpec]; detail(row) ->
+      Vec<Line>; options(row) -> Option<Checklist> (défaut None); apply_options(row_id, &Checklist); review(&mut self,
+      &[&Row]) -> Result<Review { title, body, confirm: ConfirmKind }, status>; on_key(key, &mut TableState) -> ScreenKey
+      { Ignored, Handled, Status(String) } (défaut Ignored); help() -> Vec<(touche, description)> }`.
+      `App::new(screen, rows, Theme)` ; champs publics `screen`, `table` ; `handle_key(KeyEvent) -> Effect { Continue,
+      Quit, Confirmed(Vec<usize>) }` ; `mode() -> &Mode { Browse, Filter, Options { row_id, checklist }, Help,
+      Confirm(ConfirmDialog), Running, Done }`, `status`, `set_status`, `start_running(titre)`, `push_log(Line)`,
+      `finish(titre résumé)`, `render(&mut Frame)`, `render_to(area, buf)`.
+    - `terminal` : `check_tty(stdin, stdout)`/`ensure_tty()` (erreur « … not a TTY; use --list or --json instead »),
+      `TerminalGuard::enter()` (TTY, `ratatui::try_init` : mode brut + écran alternatif + hook de panique qui restaure ;
+      `Drop` restaure aussi), `guard.run(&mut app) -> Effect`, `guard.draw(&mut app)`, `guard.terminal()`.
+    - `theme` : `Theme::new(color)`, `Theme::no_color_requested(std::env::var_os("NO_COLOR").as_deref())` (lu par
+      l'appelant), `style` (retire les couleurs sans couleur), `lines` (assainit les contrôles + politique de couleur).
+  - Branchement d'un écran (phase 5) : construire l'inventaire, des lignes `TableRow` dont `id` = index d'inventaire et
+    `selectable` = `Err` pour `primary` ; l'écran garde l'inventaire et les `RowOptions` par id (`apply_options`) ;
+    `review` appelle `build_plan`, garde le `Plan` et rend `Review { confirm: ConfirmKind::from_confirmation(plan.confirmation)?, … }`
+    (`Err(status)` si rien à faire). `guard.run(&mut app)` → sur `Effect::Confirmed(ids)` (mode déjà `Running`) : exécuter
+    le plan **gardé** (les ids servent de contrôle), dans le rappel `Event` faire `app.push_log(…)` puis `guard.draw(&mut app)`,
+    enfin `app.finish("N removed, M failed")` et `guard.run` jusqu'à `Quit`. `--dry-run` : `finish` sans exécuter.
+  - Touches (barre d'aide + popup `?`) : ↑/↓ ou k/j, PgUp/PgDn (page = lignes affichées au dernier rendu), g/G (et Home/End),
+    Espace/Tab sélection, `a` tout le visible, `n` vider (lignes masquées comprises), `/` filtre (Esc ou Entrée sortent en
+    gardant la requête, Ctrl-U vide ; en navigation Esc vide une requête non vide, sinon quitte), `o` options, `d` afficher/masquer
+    le détail, `J`/`K` défiler le détail, Entrée revue, `?` aide, q/Esc quitter, Ctrl-C quitte toujours (tout mode).
+    `Screen::on_key` est consulté **avant** la table par défaut en mode navigation : `db cleanup` peut prendre `o`
+    (orphelines) et `A` (archivées) puisqu'il n'a pas d'options par ligne.
+  - Décisions locales :
+    - Mise en page : largeur naturelle = max(contenu, en-tête) bornée à [min, max] ; trop large → rétrécir les colonnes
+      élastiques (`grow` ou sans `max`) jusqu'à `min`, **priorité la plus basse d'abord** (plus à droite à égalité), puis les
+      autres colonnes de la même façon, puis masquer la colonne de plus basse priorité et recommencer ; l'espace restant va
+      aux colonnes `grow` (jusqu'à leur `max`). Les colonnes rigides (avec `max`) peuvent aussi rétrécir jusqu'à `min`
+      avant tout masquage (écart au brief : il ne parlait que des élastiques). Largeurs calculées sur **toutes** les lignes
+      (le filtre ne fait pas sauter les colonnes). Les `min` sont le levier de l'appelant (démo : BRANCH 24, PATH 20 → PATH masquée à 80 colonnes).
+    - Gouttière 2 espaces (comme `--list`), marqueur `[x]`/`[ ]`/` · ` (non sélectionnable, ligne grisée). Curseur en vidéo
+      inverse sur toute la largeur ; en-tête gras ; le composant n'a pas de couleur propre hormis le rouge d'erreur.
+    - Détail : à droite (62 % / 38 %) dès 140 colonnes, sinon dessous (60 % / 40 %) si la zone fait au moins 12 lignes,
+      sinon masqué ; `d` bascule ; défilement remis à zéro quand la ligne courante change. Les lignes de détail, de revue et
+      de journal passent par `Theme::lines` (contrôles → `?`).
+    - Confirmation `YesNo` : `y`/`Y` confirme, ↑/↓/PgUp/PgDn défilent le corps, toute autre touche annule. `Phrase` :
+      correspondance exacte (casse, espaces), Entrée sur une phrase différente affiche « Does not match » et reste ouvert ;
+      `q` et `y` sont des lettres à taper. Annulation → retour navigation avec « Cancelled: nothing was changed ».
+    - Options : copie éditée, Entrée applique (`apply_options`), Esc jette. `select_visible_where` agit sur les lignes visibles
+      (cohérent avec `a`). Événements clavier autres que `Press` ignorés.
+    - Snapshots : `insta` sans styles (texte du `TestBackend`) ; styles vérifiés par un test dédié (dim, inverse, gras,
+      vert / sans couleur). En CI (`CI=true`), `insta` n'accepte rien et échoue sur un snapshot absent ou différent.
+      Mise à jour locale : `INSTA_UPDATE=always cargo test --manifest-path cli/Cargo.toml` puis relire le diff.
+  - Points ouverts : Ctrl-C pendant l'exécution n'est pas lu (l'exécuteur est synchrone) ; les codes 130/143 sur signal et
+    SIGTERM/SIGHUP restent à traiter en phase 5 (le `Drop` du garde restaure le terminal sur retour normal ou panique, pas
+    sur signal). La barre d'aide coupe les indices qui ne tiennent pas (les extras d'écran passent après `q quit`).
+    Les séquences emoji ZWJ peuvent différer d'une colonne entre `unicode-width` et le terminal.

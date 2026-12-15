@@ -1,0 +1,14 @@
+---
+source: src/tui/tests.rs
+expression: "draw(&mut app, 80, 10).backend()"
+---
+"worktree cleanup  5/5 rows · 0 selected                                         "
+"┌ 1 removed, 1 failed ─────────────────────────────────────────────────────────┐"
+"│✓ removed worktree .worktrees/deps                                            │"
+"│✓ deleted branch chore/deps                                                   │"
+"│✗ git branch -d feature/login: not fully merged                               │"
+"│                                                                              │"
+"│                                                                              │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                "
+"q/Enter exit  ↑↓ scroll                                                         "

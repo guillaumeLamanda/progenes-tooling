@@ -1,0 +1,20 @@
+---
+source: src/tui/tests.rs
+expression: "draw(&mut browsing(), 160, 16).backend()"
+---
+"worktree cleanup  5/5 rows · 1 selected                                                                                                                         "
+"     BRANCH                    FILES        PR  RISK            LAST COMMIT    PATH                ┌ Details ──────────────────────────────────────────────────┐"
+" ·   main                      clean      none  primary         2026-12-14 M…  /Users/dev/progenes…│feature/an-extremely-long-branch-name-that-keeps-going-on-o│"
+"[ ]  feature/an-extremely-lo…  dirty (3)  #128  unmerged,dirty  2026-12-10 W…  /Users/dev/progenes…│k                                                          │"
+"[ ]  fix/日本語-ブランチ       clean        #7  safe            2026-11-02 …   /Users/dev/progenes…│path: /Users/dev/progenes/phoenix/.worktrees/long          │" Hidden by multi-width symbols: [(10, " "), (12, " "), (14, " "), (17, " "), (19, " "), (21, " "), (23, " ")]
+"[x]  chore/deps                clean      #130  safe            2026-12-01 c…  /Users/dev/progenes…│risk: unmerged,dirty                                       │"
+"[ ]  feature/login             clean         ?  unmerged        2026-12-12 f…  /Users/dev/progenes…│delete local branch: true                                  │"
+"                                                                                                   │                                                           │"
+"                                                                                                   │                                                           │"
+"                                                                                                   │                                                           │"
+"                                                                                                   │                                                           │"
+"                                                                                                   │                                                           │"
+"                                                                                                   │                                                           │"
+"                                                                                                   └───────────────────────────────────────────────────────────┘"
+"                                                                                                                                                                "
+"Space select  a all  / filter  o options  Enter review  ? help  q quit  u unmerged  n none                                                                      "

@@ -1,0 +1,24 @@
+---
+source: src/tui/tests.rs
+expression: "draw(&mut app, 80, 20).backend()"
+---
+"worktree cleanup  5/5 rows · 2 selected                                         "
+"     BRANCH                    FILES        PR  RISK            LAST COMMIT     "
+" ·   main                      clean      none  primary         2026-12-14 Merg…"
+"[x]  feature/an-extremely-lo…  dirty (3)  #128  unmerged,dirty  2026-12-10 WIP:…"
+"[ ]  fix/日本語-ブランチ       clean        #7  safe            2026-11-02 修正 " Hidden by multi-width symbols: [(10, " "), (12, " "), (14, " "), (17, " "), (19, " "), (21, " "), (23, " "), (76, " "), (78, " ")]
+"[┌ Remove 2 worktree(s) ──────────────────────────────────────────────────────┐…"
+"[│• feature/an-extremely-long-branch-name-that-keeps-going-on-ok              │…"
+" │[unmerged,dirty]                                                            │ "
+" │    git worktree remove /Users/dev/progenes/phoenix/.worktrees/long         │ "
+" │• chore/deps  [safe]                                                        │ "
+" │                                                                            │ "
+"┌│Type "discard changes" to confirm:                                          │┐"
+"││> discard ch▏                                                               ││"
+"││Enter confirm · Esc cancel · ↑↓ scroll                                      ││"
+"│└────────────────────────────────────────────────────────────────────────────┘│"
+"│delete local branch: true                                                     │"
+"│                                                                              │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                "
+"Enter confirm  Esc cancel  ↑↓ scroll                                            "
