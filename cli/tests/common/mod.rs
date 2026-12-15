@@ -11,7 +11,7 @@ use progenes_cli::sys::exec::{Cmd, FakeRunner, Output, RealRunner, Runner};
 use tempfile::TempDir;
 
 /// [`RealRunner`] that isolates git from the user's config and from any
-/// `GIT_*` variables inherited from a hook, like `tests/worktree-cleanup.sh`.
+/// `GIT_*` variables inherited from a hook, like the former `tests/worktree-cleanup.sh`.
 #[derive(Debug, Default)]
 pub struct IsolatedRunner;
 

@@ -5,7 +5,6 @@ task.source_freshness_hash_contents = true
 
 [tools]
 actionlint = "1.7.12"
-fzf = "0.75.0"
 gh = "2.103.3"
 jq = "1.8.2"
 rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy,rust-analyzer" }
@@ -15,10 +14,16 @@ shellcheck = "0.11.0"
 includes = ["mise-tasks"]
 
 [tasks."lint:shell"]
-description = "Check shared Bash tasks and test scripts with ShellCheck"
-sources = ["mise.toml", "mise-tasks/**/*", "tests/**/*", ".shellcheckrc"]
+description = "Check shared Bash tasks and repository scripts with ShellCheck"
+sources = ["mise.toml", "mise-tasks/**/*", "scripts/**/*", ".shellcheckrc"]
 outputs = { auto = true }
-run = "find mise-tasks tests -type f -exec shellcheck --severity=info {} +"
+run = "find mise-tasks scripts -type f -exec shellcheck --severity=info {} +"
+
+[tasks."lint:version"]
+description = "Check that the mise-tasks relays pin the progenes version of cli/Cargo.toml"
+sources = ["mise.toml", "cli/Cargo.toml", "mise-tasks/**/*", "scripts/check-version"]
+outputs = { auto = true }
+run = "scripts/check-version"
 
 [tasks."lint:actions"]
 description = "Validate GitHub Actions workflows with actionlint"
@@ -44,17 +49,6 @@ run = [
 [tasks.lint]
 description = "Run all repository linters"
 depends = ["lint:*"]
-
-[tasks."test:bash"]
-description = "Run worktree, Neon and ceiling regression tests against mocked CLIs"
-sources = ["mise.toml", "mise-tasks/worktree/*", "mise-tasks/db/cleanup", "mise-tasks/db/_neon.sh", "tests/**/*"]
-outputs = { auto = true }
-run = [
-  "/bin/bash tests/worktree-cleanup.sh",
-  "/bin/bash tests/db-cleanup.sh",
-  "/bin/bash tests/neon-lib.sh",
-  "/bin/bash tests/worktree-ceiling.sh",
-]
 
 [tasks."test:rust"]
 description = "Run the progenes CLI test suite"

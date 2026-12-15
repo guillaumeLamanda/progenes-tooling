@@ -351,6 +351,56 @@ fn executor_refuses_changed_head_and_new_risks() {
 }
 
 #[test]
+fn executor_refuses_a_late_lock_and_a_tracked_change() {
+    // Parity with the former tests/worktree-cleanup.sh mutations `lock` and `tracked`.
+    let t = TestRepo::new();
+    let locked = t.add_worktree("late-lock", "late-lock");
+    let edited = t.add_worktree("edited", "edited");
+    let runner = MixedRunner::new();
+    runner.github_down();
+    let inv = scan_worktrees(&runner, &t.repo, &Config::default()).unwrap();
+    let plan = plan_for(&inv, &[&locked, &edited]);
+
+    lock(&t, &locked);
+    std::fs::write(edited.join("tracked"), "changed\n").unwrap();
+    let (report, events) = run(&runner, &t, &plan);
+    assert_eq!((report.removed, report.failed), (0, 2), "{report:#?}");
+    // Inventory order: branch name, so `edited` comes first.
+    let refused: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Refused { reason, .. } => Some(reason.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        refused,
+        [
+            "new risk since selection: dirty",
+            "new risk since selection: locked"
+        ]
+    );
+    assert!(t.has_worktree(&locked) && t.has_branch("late-lock"));
+    assert!(t.has_worktree(&edited) && t.has_branch("edited"));
+}
+
+#[test]
+fn executor_removes_a_worktree_whose_path_has_spaces_tabs_and_newlines() {
+    // Parity with the former tests/worktree-cleanup.sh special path case.
+    let t = TestRepo::new();
+    let special = t.add_worktree("special", "worktree with spaces\tand\nnewlines\n");
+    let runner = MixedRunner::new();
+    runner.github_down();
+    let inv = scan_worktrees(&runner, &t.repo, &Config::default()).unwrap();
+    let plan = plan_for(&inv, &[&special]);
+    let (report, _) = run(&runner, &t, &plan);
+    assert_eq!((report.removed, report.failed), (1, 0), "{report:#?}");
+    assert!(!special.exists());
+    assert!(!t.has_worktree(&special));
+    assert!(!t.has_branch("special"));
+}
+
+#[test]
 fn executor_continues_after_failures() {
     let t = TestRepo::new();
     let first = t.add_worktree("first", "first");

@@ -1,5 +1,5 @@
 //! `worktree ceiling` against real temporary repositories: parity with
-//! `tests/worktree-ceiling.sh`, multi-line arrays, idempotence, `--dry-run`
+//! the former `tests/worktree-ceiling.sh`, multi-line arrays, idempotence, `--dry-run`
 //! and `--json`. In-process runs pass the `miserc.toml` path explicitly
 //! (`run_at`); the config directory lookup is checked on the real binary,
 //! with its environment set per child process (never `set_var`).
