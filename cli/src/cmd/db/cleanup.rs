@@ -1,5 +1,6 @@
 //! `progenes db cleanup`: interactive TUI (default), `--dry-run`, `--list`
-//! and `--json`.
+//! and `--json`; `--select`, `--orphans` and `--archived` run without a
+//! terminal ([`super::agent`]).
 //!
 //! Interactive flow: project check → TTY check → inventory (deletable
 //! branches only) → table (select; `o` orphans, `A` archived) → review →
@@ -9,12 +10,15 @@
 
 use anyhow::{Context as _, bail};
 
+use super::CleanupArgs;
 use super::plan::{NeonEvent, execute};
 use super::screen::{DbScreen, event_lines, plan_text, summary};
+use crate::cmd::agent::{dry_run_json_needs_selection, no_tty};
 use crate::cmd::interactive::{
     BrowseEnd, LogUpdate, browse, finish_run, new_app, run_with_progress, theme_from_env,
 };
-use crate::cmd::{Context, ListOrDryRun, Status};
+use crate::cmd::outcome::{KindExt as _, write_json};
+use crate::cmd::{Context, Status};
 use crate::model::neon_branch::{NeonInventory, scan_neon_branches};
 use crate::output::{neon_table, write_warnings};
 use crate::sys::neon::Neon;
@@ -22,18 +26,52 @@ use crate::tui::theme::Theme;
 
 const EMPTY: &str = "No deletable branches found.";
 
+/// Long help: examples, the agent workflow, exit codes.
+pub const HELP: &str = "\
+Examples:
+  progenes db cleanup                                # TUI: o orphans, A archived, Enter review
+  progenes db cleanup --list                         # deletable branches as a table
+  progenes db cleanup --json                         # inventory as JSON (rows with orphan, pr, worktree)
+  progenes db cleanup --dry-run                      # TUI, prints the plan instead of running it
+
+Without a terminal (agents, scripts), select by Neon branch ID, orphans or archived branches:
+  progenes db cleanup --orphans --archived --dry-run --json
+      # plan: {\"dry_run\": true, \"items\": [...], \"confirmation\": {\"kind\": \"yes\"}}
+  progenes db cleanup --orphans --archived --yes --json
+      # runs it: {\"summary\": {...}, \"items\": [{\"id\": \"br-...\", \"status\": \"done\", ...}]}
+  progenes db cleanup --select br-cool-tree-123456 --confirm \"delete in use\"
+
+--select takes IDs only (see --list), never names; default, protected and main branches are never
+offered. Confirmation is the TUI's: --yes when every branch is an orphan, or archived without a
+local branch, worktree or open PR; otherwise --confirm \"delete in use\" (--yes alone is refused).
+The Neon branch list is read again before the first deletion: a branch whose ID is gone, or that
+became default or protected, is refused.
+
+With --json, stdout holds exactly one JSON document, errors included:
+{\"error\": {\"kind\": \"...\", \"message\": \"...\"}}; progress goes to stderr.
+Exit codes: 0 success, 1 error or a failed deletion, 2 invalid usage, unknown ID, missing or wrong
+confirmation (kind confirmation_required, with confirmation and risks), interactive mode without
+a terminal; 130/143 interrupted. See cli/AGENTS.md.";
+
 /// Runs `db cleanup`.
 ///
 /// # Errors
 ///
 /// When `NEON_PROJECT_ID` is missing, Neon cannot list branches, output
 /// fails, or the interactive modes have no terminal.
-pub fn run(opts: &ListOrDryRun, ctx: &mut Context<'_>) -> anyhow::Result<Status> {
-    if opts.list || opts.json {
-        let inventory = scan_neon_branches(ctx.runner, &ctx.cwd, &ctx.config)?;
+pub fn run(args: &CleanupArgs, ctx: &mut Context<'_>) -> anyhow::Result<Status> {
+    let opts = &args.output;
+    let selected = !args.select.is_empty() || args.orphans || args.archived;
+    if opts.json && opts.dry_run && !selected {
+        return Err(
+            dry_run_json_needs_selection("--select <NEON_ID>..., --orphans or --archived").into(),
+        );
+    }
+    if opts.list || (opts.json && !selected) {
+        ctx.config.require_neon_project().kind("config")?;
+        let inventory = scan_neon_branches(ctx.runner, &ctx.cwd, &ctx.config).kind("neon")?;
         if opts.json {
-            serde_json::to_writer_pretty(&mut *ctx.out, &inventory).context("cannot write JSON")?;
-            writeln!(ctx.out)?;
+            write_json(ctx.out, &inventory).kind("output")?;
         } else {
             write_warnings(ctx.err, &inventory.warnings)?;
             if inventory.rows.is_empty() {
@@ -45,9 +83,12 @@ pub fn run(opts: &ListOrDryRun, ctx: &mut Context<'_>) -> anyhow::Result<Status>
         return Ok(Status::Success);
     }
     // Cheap checks first, before the (slow) inventory.
-    let project = ctx.config.require_neon_project()?.to_owned();
-    ctx.ui.check()?;
-    let inventory = scan_neon_branches(ctx.runner, &ctx.cwd, &ctx.config)?;
+    let project = ctx.config.require_neon_project().kind("config")?.to_owned();
+    if selected {
+        return super::agent::run(args, &project, ctx);
+    }
+    ctx.ui.check().map_err(no_tty)?;
+    let inventory = scan_neon_branches(ctx.runner, &ctx.cwd, &ctx.config).kind("neon")?;
     write_warnings(ctx.err, &inventory.warnings)?;
     if inventory.rows.is_empty() {
         writeln!(ctx.out, "{EMPTY}")?;

@@ -11,7 +11,9 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::plan::{NeonEvent, NeonPlan, NeonReport, in_use, row_warnings};
+use super::plan::{
+    NeonEvent, NeonPlan, NeonReport, in_use, picked_by_archived, picked_by_orphans, row_warnings,
+};
 use crate::cmd::interactive::lines_text;
 use crate::model::neon_branch::{NeonBranchRow, NeonInventory};
 use crate::model::risk::Confirmation;
@@ -366,11 +368,11 @@ impl Screen for DbScreen {
         }
         match key.code {
             KeyCode::Char('o') => {
-                let added = table.select_visible_where(|row| row.orphan);
+                let added = table.select_visible_where(picked_by_orphans);
                 ScreenKey::Status(format!("{added} more orphan(s) selected"))
             }
             KeyCode::Char('A') => {
-                let added = table.select_visible_where(|row| row.branch.is_archived());
+                let added = table.select_visible_where(picked_by_archived);
                 ScreenKey::Status(format!("{added} more archived branch(es) selected"))
             }
             _ => ScreenKey::Ignored,

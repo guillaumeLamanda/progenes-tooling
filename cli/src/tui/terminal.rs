@@ -17,7 +17,8 @@ use super::app::{App, Effect, Screen};
 ///
 /// # Errors
 ///
-/// Explains which stream is not a TTY and points to `--list` / `--json`.
+/// Explains which stream is not a TTY and points to the non-interactive
+/// forms (`--select`, `--list`, `--json`, `--dry-run`).
 pub fn check_tty(stdin_is_tty: bool, stdout_is_tty: bool) -> anyhow::Result<()> {
     let stream = match (stdin_is_tty, stdout_is_tty) {
         (true, true) => return Ok(()),
@@ -25,7 +26,10 @@ pub fn check_tty(stdin_is_tty: bool, stdout_is_tty: bool) -> anyhow::Result<()> 
         (true, false) => "stdout is",
         (false, false) => "stdin and stdout are",
     };
-    bail!("interactive mode needs a terminal but {stream} not a TTY; use --list or --json instead")
+    bail!(
+        "interactive mode needs a terminal but {stream} not a TTY; without one, use --select \
+         (with --dry-run, --yes or --confirm), --list or --json; see --help"
+    )
 }
 
 /// [`check_tty`] on the process streams.

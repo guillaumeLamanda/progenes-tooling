@@ -129,25 +129,23 @@ impl UiProvider for RealUiProvider {
     }
 }
 
-/// Raw mode + alternate screen ([`TerminalGuard`]) and signal flags.
-pub struct RealUi {
+/// SIGINT, SIGTERM and SIGHUP stored instead of killing the process, while
+/// this value lives (a second signal exits at once with 128 + signal).
+/// Used by [`RealUi`] and by the non-interactive runs of the cleanup
+/// commands (stop before the next item).
+pub struct SignalFlags {
     /// Signal number received, 0 = none.
     signal: Arc<AtomicUsize>,
     ids: Vec<SigId>,
-    guard: TerminalGuard,
 }
 
-const POLL: Duration = Duration::from_millis(100);
-
-impl RealUi {
-    /// Registers the signal handlers, then enters the TUI.
+impl SignalFlags {
+    /// Registers the handlers.
     ///
     /// # Errors
     ///
-    /// No TTY, or setting up handlers or the terminal failed (handlers are
-    /// removed again).
-    pub fn open() -> anyhow::Result<Self> {
-        ensure_tty()?;
+    /// A handler could not be registered (the others are removed again).
+    pub fn install() -> anyhow::Result<Self> {
         let signal = Arc::new(AtomicUsize::new(0));
         let seen = Arc::new(AtomicBool::new(false));
         let mut ids = Vec::new();
@@ -173,17 +171,22 @@ impl RealUi {
             unregister(&ids);
             return Err(err).context("cannot install signal handlers");
         }
-        match TerminalGuard::enter() {
-            Ok(guard) => Ok(Self { signal, ids, guard }),
-            Err(err) => {
-                unregister(&ids);
-                Err(err)
-            }
+        Ok(Self { signal, ids })
+    }
+
+    /// The signal received, if any, and forgets it.
+    #[must_use]
+    pub fn take(&self) -> Option<i32> {
+        match self.signal.swap(0, Ordering::SeqCst) {
+            0 => None,
+            sig => i32::try_from(sig).ok(),
         }
     }
 
-    fn take_signal(&self) -> Option<i32> {
-        match self.signal.swap(0, Ordering::SeqCst) {
+    /// The signal received, if any.
+    #[must_use]
+    pub fn peek(&self) -> Option<i32> {
+        match self.signal.load(Ordering::SeqCst) {
             0 => None,
             sig => i32::try_from(sig).ok(),
         }
@@ -196,10 +199,37 @@ fn unregister(ids: &[SigId]) {
     }
 }
 
-impl Drop for RealUi {
+impl Drop for SignalFlags {
     fn drop(&mut self) {
-        // The guard (a field) restores the terminal right after this.
         unregister(&self.ids);
+    }
+}
+
+/// Raw mode + alternate screen ([`TerminalGuard`]) and signal flags.
+pub struct RealUi {
+    /// Dropped first: handlers are removed, then the terminal is restored.
+    signals: SignalFlags,
+    guard: TerminalGuard,
+}
+
+const POLL: Duration = Duration::from_millis(100);
+
+impl RealUi {
+    /// Registers the signal handlers, then enters the TUI.
+    ///
+    /// # Errors
+    ///
+    /// No TTY, or setting up handlers or the terminal failed (handlers are
+    /// removed again).
+    pub fn open() -> anyhow::Result<Self> {
+        ensure_tty()?;
+        let signals = SignalFlags::install()?;
+        let guard = TerminalGuard::enter()?;
+        Ok(Self { signals, guard })
+    }
+
+    fn take_signal(&self) -> Option<i32> {
+        self.signals.take()
     }
 }
 
@@ -665,7 +695,9 @@ mod tests {
     #[test]
     fn no_ui_points_to_list() {
         let err = NoUi.check().unwrap_err().to_string();
-        assert!(err.contains("--list"), "{err}");
+        for flag in ["--select", "--list", "--json", "--dry-run"] {
+            assert!(err.contains(flag), "{err}");
+        }
         assert!(NoUi.open().is_err());
     }
 

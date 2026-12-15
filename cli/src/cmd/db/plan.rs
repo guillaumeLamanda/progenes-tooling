@@ -50,6 +50,18 @@ pub fn in_use(row: &NeonBranchRow) -> bool {
         || matches!(&row.pr, PrLookup::Found(pr) if pr.state == PrState::Open)
 }
 
+/// Whether `o` in the TUI (and `--orphans`) selects `row`.
+#[must_use]
+pub fn picked_by_orphans(row: &NeonBranchRow) -> bool {
+    row.orphan
+}
+
+/// Whether `A` in the TUI (and `--archived`) selects `row`.
+#[must_use]
+pub fn picked_by_archived(row: &NeonBranchRow) -> bool {
+    row.branch.is_archived()
+}
+
 /// Confirmation for deleting `rows`: `y` when every branch is an orphan, or
 /// archived and not [`in_use`]; otherwise [`IN_USE_PHRASE`] (in use, or
 /// links unknown on a live branch). `None` for an empty selection.

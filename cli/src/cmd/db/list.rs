@@ -16,7 +16,8 @@ Examples:
   progenes db list          # table: BRANCH  ID  STATE  FLAGS  PARENT  CREATED  UPDATED
   progenes db list --json   # {\"project_id\": \"...\", \"branches\": [{\"id\", \"name\", \"parent_id\", \"default\", \"protected\", \"state\", \"created_at\", \"updated_at\"}]}
 
-Read-only. Exit codes: 0, 1 on error (with --json: {\"error\": {...}} on stdout).";
+Read-only. Exit codes: 0, 1 on error, 2 invalid usage (with --json: {\"error\": {...}} on stdout).
+See cli/AGENTS.md.";
 
 pub const HEADERS: [&str; 7] = [
     "BRANCH", "ID", "STATE", "FLAGS", "PARENT", "CREATED", "UPDATED",

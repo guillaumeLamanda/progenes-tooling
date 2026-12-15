@@ -546,9 +546,14 @@ fn interactive_modes_need_a_terminal() {
         &["progenes", "db", "cleanup"],
         &["progenes", "db", "cleanup", "--dry-run"],
     ] {
-        let (result, _, _) = run_cli(&runner, &t.repo, config(), argv);
-        let msg = result.unwrap_err().to_string();
-        assert!(msg.contains("not a TTY; use --list"), "{msg}");
+        let (result, out, err) = run_cli(&runner, &t.repo, config(), argv);
+        // Invalid usage (exit code 2); the message names the non-interactive forms.
+        assert_eq!(result.unwrap(), Status::Usage);
+        assert_eq!(out, "");
+        assert!(err.contains("not a TTY"), "{err}");
+        for flag in ["--select", "--list", "--json", "--dry-run"] {
+            assert!(err.contains(flag), "{err}");
+        }
     }
     // Checked before the inventory: nothing ran.
     assert_eq!(runner.fake.calls().len(), 0);

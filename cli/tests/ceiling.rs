@@ -53,7 +53,8 @@ impl Fixture {
         std::fs::write(&self.miserc, text).unwrap();
     }
 
-    /// Runs in `cwd`; returns (status, stdout, stderr).
+    /// Runs in `cwd`; returns (status, stdout, stderr). An error returned
+    /// without `--json` is printed on stderr with status `Failed`, like `main`.
     fn run(&self, cwd: &Path, json: bool, dry_run: bool) -> (Status, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let status = {
@@ -65,8 +66,12 @@ impl Fixture {
                 err: &mut err,
                 ui: &mut NoUi,
             };
-            run_at(&CeilingArgs { json, dry_run }, &mut ctx, Some(&self.miserc)).unwrap()
+            run_at(&CeilingArgs { json, dry_run }, &mut ctx, Some(&self.miserc))
         };
+        let status = status.unwrap_or_else(|e| {
+            err.extend_from_slice(format!("error: {e:#}\n").as_bytes());
+            Status::Failed
+        });
         (
             status,
             String::from_utf8(out).unwrap(),

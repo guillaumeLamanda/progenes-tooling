@@ -20,7 +20,8 @@ Examples:
   progenes db reset --json             # {\"dry_run\", \"git_branch\", \"deleted\", \"sync\": {...db sync report}}
 
 Refused on main and the default branch. A missing Neon branch is simply created.
-Exit codes: 0 done, 1 error or refusal (with --json: {\"error\": {...}} on stdout).";
+Exit codes: 0 done, 1 error or refusal, 2 invalid usage (with --json: {\"error\": {...}} on stdout).
+See cli/AGENTS.md.";
 
 /// `db reset --json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -97,11 +98,11 @@ pub fn reset(
         (Ok(report), _) => report,
         (Err(failure), Some(branch)) if !dry_run => {
             return Err(Failure {
-                kind: failure.kind,
                 error: failure.error.context(format!(
                     "Neon branch {} ({}) was deleted, but the sync failed; run `db sync` again",
                     branch.name, branch.id
                 )),
+                ..failure
             });
         }
         (Err(failure), _) => return Err(failure),

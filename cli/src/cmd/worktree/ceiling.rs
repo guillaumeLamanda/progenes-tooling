@@ -14,11 +14,11 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use anyhow::Context as _;
 use clap::Args;
 use serde::Serialize;
 use toml_edit::{Array, DocumentMut, Item, Value};
 
+use crate::cmd::outcome::{Failure, finish};
 use crate::cmd::{Context, Status};
 use crate::sys::exec::CommandError;
 use crate::sys::git::Git;
@@ -36,7 +36,8 @@ Examples:
 
 miserc.toml is found in $MISE_CONFIG_DIR, else $XDG_CONFIG_HOME/mise, else ~/.config/mise.
 With --json, stdout holds exactly one JSON document, errors included:
-{\"error\": {\"kind\": \"...\", \"message\": \"...\"}}. Exit code 0 on success, 1 on error.")]
+{\"error\": {\"kind\": \"...\", \"message\": \"...\"}}. Exit codes: 0 success, 1 error, 2 invalid usage.
+See cli/AGENTS.md.")]
 pub struct CeilingArgs {
     /// Print the result as JSON on stdout (messages go to stderr)
     #[arg(long)]
@@ -212,8 +213,9 @@ fn raw(text: Option<&toml_edit::RawString>) -> &str {
 ///
 /// # Errors
 ///
-/// Only when stdout or stderr cannot be written; command failures are
-/// reported (as JSON with `--json`) and give [`Status::Failed`].
+/// The failure without `--json` (`main` prints it, exit code 1), or writing
+/// failed. Under `--json` a failure is the error document on stdout
+/// ([`finish`]) and gives [`Status::Failed`].
 pub fn run(args: &CeilingArgs, ctx: &mut Context<'_>) -> anyhow::Result<Status> {
     let miserc = miserc_path(|name| std::env::var_os(name));
     run_at(args, ctx, miserc.as_deref())
@@ -230,46 +232,38 @@ pub fn run_at(
     ctx: &mut Context<'_>,
     miserc: Option<&Path>,
 ) -> anyhow::Result<Status> {
-    match ceiling(args, ctx, miserc) {
-        Ok(report) => {
-            let message = match (report.changed, report.dry_run) {
-                (false, _) => format!(
-                    "✓ {} already in {KEY} ({})",
-                    report.entry.display(),
-                    report.miserc.display()
-                ),
-                (true, false) => format!(
-                    "✓ Added {} to {KEY} ({})",
-                    report.entry.display(),
-                    report.miserc.display()
-                ),
-                (true, true) => format!(
-                    "Dry run: would add {} to {KEY} ({}); nothing was changed",
-                    report.entry.display(),
-                    report.miserc.display()
-                ),
-            };
-            if args.json {
-                writeln!(ctx.err, "{message}")?;
-                serde_json::to_writer_pretty(&mut *ctx.out, &report)
-                    .context("cannot write JSON")?;
-                writeln!(ctx.out)?;
-            } else {
-                writeln!(ctx.out, "{message}")?;
-            }
-            Ok(Status::Success)
-        }
-        Err(err) => {
-            writeln!(ctx.err, "❌ {err}")?;
-            if args.json {
-                let doc = serde_json::json!({
-                    "error": { "kind": err.kind, "message": err.message }
-                });
-                serde_json::to_writer_pretty(&mut *ctx.out, &doc).context("cannot write JSON")?;
-                writeln!(ctx.out)?;
-            }
-            Ok(Status::Failed)
-        }
+    let result = ceiling(args, ctx, miserc).map_err(|e| Failure::new(e.kind, e.message));
+    if args.json
+        && let Ok(report) = &result
+    {
+        writeln!(ctx.err, "{}", message(report))?;
+    }
+    finish(
+        ctx,
+        args.json,
+        result,
+        |report, ctx| Ok(writeln!(ctx.out, "{}", message(report))?),
+        |_| Status::Success,
+    )
+}
+
+fn message(report: &Report) -> String {
+    match (report.changed, report.dry_run) {
+        (false, _) => format!(
+            "✓ {} already in {KEY} ({})",
+            report.entry.display(),
+            report.miserc.display()
+        ),
+        (true, false) => format!(
+            "✓ Added {} to {KEY} ({})",
+            report.entry.display(),
+            report.miserc.display()
+        ),
+        (true, true) => format!(
+            "Dry run: would add {} to {KEY} ({}); nothing was changed",
+            report.entry.display(),
+            report.miserc.display()
+        ),
     }
 }
 

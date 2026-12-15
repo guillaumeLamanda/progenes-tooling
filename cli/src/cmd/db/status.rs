@@ -12,7 +12,8 @@ Examples:
   progenes db status          # git branch, Neon branch, exists or not
   progenes db status --json   # {\"git_branch\", \"production\", \"source\", \"neon_branch\", \"exists\", \"branch\"}
 
-Read-only. Exit codes: 0, 1 on error (with --json: {\"error\": {...}} on stdout).";
+Read-only. Exit codes: 0, 1 on error, 2 invalid usage (with --json: {\"error\": {...}} on stdout).
+See cli/AGENTS.md.";
 
 /// `db status --json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

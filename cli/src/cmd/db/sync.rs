@@ -29,7 +29,8 @@ Examples:
   progenes db sync --json             # report: branch, env file, keys written
 
 On main (or the default branch) the env file is pulled from Vercel instead.
-Never prompts. Exit codes: 0 done, 1 error (with --json: {\"error\": {...}} on stdout).";
+Never prompts. Exit codes: 0 done, 1 error, 2 invalid usage (with --json: {\"error\": {...}} on stdout).
+See cli/AGENTS.md.";
 
 /// The keys written for a Neon branch: a superset of what Prisma, Drizzle
 /// and Payload projects read (extra keys are harmless). Same list and order

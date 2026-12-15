@@ -3,8 +3,10 @@
 //! `sync`, `status`, `list`, `delete` and `reset` work on the Neon branch of
 //! the current git branch and never prompt. With `--json` they print exactly
 //! one JSON object on stdout, an error included (`{"error": {"kind",
-//! "message"}}`, exit code 1); progress and human messages go to stderr.
+//! "message"}}`, see [`crate::cmd::outcome`]); progress and human messages go
+//! to stderr.
 
+pub mod agent;
 pub mod cleanup;
 pub mod delete;
 pub mod list;
@@ -14,13 +16,11 @@ pub mod screen;
 pub mod status;
 pub mod sync;
 
-use std::fmt;
+use anyhow::Context as _;
+use clap::{ArgGroup, Args, Subcommand};
 
-use anyhow::{Context as _, anyhow};
-use clap::{Args, Subcommand};
-use serde::Serialize;
-
-use super::{Context, ListFormat, ListOrDryRun, Status};
+use super::{ConfirmArgs, Context, ListFormat, ListOrDryRun, Status};
+pub use crate::cmd::outcome::{Failure, KindExt, finish};
 use crate::sys::git::Git;
 
 #[derive(Debug, Subcommand)]
@@ -41,7 +41,39 @@ pub enum DbCommand {
     #[command(after_long_help = reset::HELP)]
     Reset(ActionArgs),
     /// Delete Neon branches, highlighting orphans
-    Cleanup(ListOrDryRun),
+    #[command(after_long_help = cleanup::HELP)]
+    Cleanup(CleanupArgs),
+}
+
+impl DbCommand {
+    /// Whether `--json` was given.
+    #[must_use]
+    pub fn json(&self) -> bool {
+        match self {
+            Self::Sync(args) | Self::Delete(args) | Self::Reset(args) => args.json,
+            Self::Status(opts) | Self::List(opts) => opts.json,
+            Self::Cleanup(args) => args.output.json,
+        }
+    }
+}
+
+/// Options of `db cleanup`.
+#[derive(Debug, Default, Args)]
+#[command(group(ArgGroup::new("selection").multiple(true)))]
+pub struct CleanupArgs {
+    #[command(flatten)]
+    pub output: ListOrDryRun,
+    /// Neon branches to delete without the TUI, by ID (`br-…`; names are not accepted)
+    #[arg(long, value_name = "NEON_ID", num_args = 1.., group = "selection")]
+    pub select: Vec<String>,
+    /// Add every orphan branch to the selection (like `o` in the TUI)
+    #[arg(long, group = "selection")]
+    pub orphans: bool,
+    /// Add every archived branch to the selection (like `A` in the TUI)
+    #[arg(long, group = "selection")]
+    pub archived: bool,
+    #[command(flatten)]
+    pub confirmation: ConfirmArgs,
 }
 
 /// Flags of the non-interactive commands that change something.
@@ -68,102 +100,8 @@ pub fn run(command: &DbCommand, ctx: &mut Context<'_>) -> anyhow::Result<Status>
         DbCommand::List(opts) => list::run(opts, ctx),
         DbCommand::Delete(args) => delete::run(*args, ctx),
         DbCommand::Reset(args) => reset::run(*args, ctx),
-        DbCommand::Cleanup(opts) => cleanup::run(opts, ctx),
+        DbCommand::Cleanup(args) => cleanup::run(args, ctx),
     }
-}
-
-/// An error with a stable `snake_case` kind for the JSON error document.
-#[derive(Debug)]
-pub struct Failure {
-    /// `config`, `git`, `detached_head`, `refused`, `not_found`, `neon`,
-    /// `vercel`, `connection_string`, `env_file`, `output`.
-    pub kind: &'static str,
-    pub error: anyhow::Error,
-}
-
-impl Failure {
-    pub fn new(kind: &'static str, message: impl fmt::Display) -> Self {
-        Self {
-            kind,
-            error: anyhow!("{message}"),
-        }
-    }
-}
-
-/// Tags an error with its [`Failure::kind`].
-pub trait KindExt<T> {
-    /// # Errors
-    ///
-    /// The original error, tagged.
-    fn kind(self, kind: &'static str) -> Result<T, Failure>;
-}
-
-impl<T, E: Into<anyhow::Error>> KindExt<T> for Result<T, E> {
-    fn kind(self, kind: &'static str) -> Result<T, Failure> {
-        self.map_err(|e| Failure {
-            kind,
-            error: e.into(),
-        })
-    }
-}
-
-#[derive(Serialize)]
-struct ErrorDoc<'a> {
-    error: ErrorBody<'a>,
-}
-
-#[derive(Serialize)]
-struct ErrorBody<'a> {
-    kind: &'a str,
-    message: String,
-}
-
-/// Prints the outcome of a command: the report as JSON on stdout (`json`),
-/// or through `human`. A failure under `--json` becomes the error document
-/// on stdout (and `error: …` on stderr) with [`Status::Failed`]; without
-/// `--json` it is returned so `main` prints it.
-///
-/// # Errors
-///
-/// When writing fails, or the failure without `--json`.
-pub fn finish<R: Serialize>(
-    ctx: &mut Context<'_>,
-    json: bool,
-    result: Result<R, Failure>,
-    human: impl FnOnce(&R, &mut Context<'_>) -> anyhow::Result<()>,
-    status: impl FnOnce(&R) -> Status,
-) -> anyhow::Result<Status> {
-    match (result, json) {
-        (Ok(report), true) => {
-            write_json(ctx, &report)?;
-            Ok(status(&report))
-        }
-        (Ok(report), false) => {
-            human(&report, ctx)?;
-            Ok(status(&report))
-        }
-        (Err(failure), true) => {
-            let message = format!("{:#}", failure.error);
-            writeln!(ctx.err, "error: {message}")?;
-            write_json(
-                ctx,
-                &ErrorDoc {
-                    error: ErrorBody {
-                        kind: failure.kind,
-                        message,
-                    },
-                },
-            )?;
-            Ok(Status::Failed)
-        }
-        (Err(failure), false) => Err(failure.error),
-    }
-}
-
-fn write_json<T: Serialize>(ctx: &mut Context<'_>, value: &T) -> anyhow::Result<()> {
-    serde_json::to_writer_pretty(&mut *ctx.out, value).context("cannot write JSON")?;
-    writeln!(ctx.out)?;
-    Ok(())
 }
 
 /// The checked-out git branch and whether it is a production branch.

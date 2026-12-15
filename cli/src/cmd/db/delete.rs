@@ -21,7 +21,8 @@ Examples:
   progenes db delete --json             # {\"dry_run\", \"git_branch\", \"neon_branch\", \"branch\", \"deleted\"}
 
 Refused on main and the default branch. A missing Neon branch is an error.
-Exit codes: 0 done, 1 error or refusal (with --json: {\"error\": {\"kind\": \"refused\"|\"not_found\"|...}}).";
+Exit codes: 0 done, 1 error or refusal, 2 invalid usage
+(with --json: {\"error\": {\"kind\": \"refused\"|\"not_found\"|...}} on stdout). See cli/AGENTS.md.";
 
 /// `db delete --json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
