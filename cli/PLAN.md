@@ -222,7 +222,7 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
     fausse/juste par niveau de risque, `--yes` refusé sur un plan à phrase, dry-run JSON, rapport JSON ; `db cleanup`
     `--orphans --yes` avec `FakeRunner`.
 
-- [ ] **Phase 8 — `worktree ceiling`**
+- [x] **Phase 8 — `worktree ceiling`**
   - `toml_edit` sur `miserc.toml` (`MISE_CONFIG_DIR` > `XDG_CONFIG_HOME/mise` > `~/.config/mise`), gère tableau multi-ligne, idempotent.
   - Critère : parité avec `tests/worktree-ceiling.sh` + cas multi-ligne. `--json` (`{"miserc", "entry", "changed"}`) et `--dry-run`.
 
@@ -604,3 +604,21 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - Points ouverts : pas mesuré sur un vrai dépôt si plusieurs `git worktree remove` simultanés se gênent (aucun verrou
     partagé connu, mais `.git/worktrees/` est commun) ; le code d'erreur Neon exact d'un projet verrouillé n'a pas été
     observé (correspondance volontairement large `423`/`locked`). Essai manuel du TUI non fait.
+- 2026-12-15 — Phase 8 terminée. `src/cmd/worktree/ceiling.rs` (9 tests unitaires), `tests/ceiling.rs` (7 tests en
+  processus sur dépôts réels via `run_at`, 2 tests sur le binaire avec environnement par processus enfant, sans `set_var`).
+  Dépendance ajoutée : `toml_edit` 0.25.21. 194 tests unitaires, 63 d'intégration.
+  - API : `CeilingArgs { json, dry_run }` (`WorktreeCommand::Ceiling(CeilingArgs)`), `miserc_path(var)` (`MISE_CONFIG_DIR`
+    > `XDG_CONFIG_HOME/mise` > `HOME/.config/mise`, valeur vide = absente), `add_entry(texte, entrée) -> Edit::{Present,
+    Changed}`, `run` (environnement du processus) / `run_at(args, ctx, Option<&Path>)` (tests). `Config` inchangé.
+  - Édition `toml_edit` : doublon = même `Path` parmi les valeurs chaînes (une ligne commentée ne compte plus) ; tableau
+    sur une ligne → `, "e"` ; multi-ligne → nouvelle ligne à l'indentation de la dernière valeur, virgule finale gardée,
+    commentaires laissés en place ; clé absente → ajoutée à la racine (avant les tables). Écriture en place (`fs::write`,
+    un lien symbolique reste un lien), dossier créé si absent.
+  - Sorties : sans `--json`, `✓ Added …` / `✓ … already in ceiling_paths (…)` sur stdout comme le script, erreurs `❌` sur
+    stderr ; `--json` → `{"miserc", "entry", "changed"}` (+ `"dry_run": true`), erreur → `{"error": {"kind", "message"}}`
+    et code 1 (gérée dans la commande en attendant la gestion globale de la phase 7b). Kinds : `not_a_git_repository`,
+    `git_failed`, `config_dir_unknown`, `invalid_miserc`, `invalid_path`, `io`.
+  - Écarts au script : tableau multi-ligne édité au lieu d'être refusé ; hors dépôt git = erreur (code 1) au lieu d'un
+    avertissement en code 0 ; TOML invalide ou `ceiling_paths` non tableau refusé sans modifier le fichier.
+  - Points ouverts pour la phase 9 : `tests/worktree-ceiling.sh` attend encore le refus du multi-ligne (à supprimer avec le
+    script) ; `setup` appelle le plafond : son relais doit tolérer l'absence de dépôt (ignorer le code 1 ou tester avant).
