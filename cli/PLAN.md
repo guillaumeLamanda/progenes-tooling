@@ -33,6 +33,7 @@ Les tâches mise restent (mêmes noms, mêmes alias) et deviennent des relais ve
 | D4 | Crate dans ce dépôt, dossier `cli/`. Les fichiers `mise-tasks/**` deviennent des relais `exec progenes …`. |
 | D5 | `git`, `gh`, `neonctl`, `vc` sont appelés en sous-processus (réutilise l'auth existante, pas de token à gérer). Pas de `gix`, `octocrab`, ni d'appel HTTP direct à Neon. |
 | D6 | Distribution : binaires précompilés en GitHub Releases (macOS arm64/x86_64, Linux x86_64/arm64), installés par le backend `github:` de mise. |
+| D7 | CLI utilisable par des agents (demande de l'utilisateur, 2026-12-15) : tout ce que fait le TUI se fait aussi sans TTY, avec flags explicites, sortie JSON et mêmes garde-fous. Voir « Mode agent ». |
 
 ## Règles de sécurité (non négociables, héritées des scripts)
 
@@ -78,6 +79,36 @@ Les tâches mise restent (mêmes noms, mêmes alias) et deviennent des relais ve
   branche partagée attend le retrait de tous les worktrees qui l'utilisent. Le worktree courant est retiré seul, en dernier.
   Une suppression Neon refusée parce que le projet est verrouillé (stderr contenant `423` ou `locked`) est retentée
   après 1, 2, 4 puis 8 s (5 tentatives), dans `worktree cleanup` comme dans `db cleanup`.
+
+## Mode agent (D7, conventions communes à toutes les commandes)
+
+Un agent (Claude Code, script, CI) n'a pas de TTY. Règles :
+
+- **Sortie** : avec `--json`, stdout contient **exactement un document JSON**, y compris en cas d'erreur :
+  `{"error": {"kind": "<snake_case>", "message": "..."}}`. Les messages humains, la progression et les avertissements
+  vont sur stderr. Les formes JSON d'inventaire existantes (`--json` de `worktree cleanup`/`db cleanup`) ne changent pas ;
+  les nouvelles sorties sont des objets (jamais un tableau nu), clés `snake_case`, dates RFC 3339.
+- **Jamais de TUI sans TTY.** Une commande interactive sans TTY et sans sélection explicite échoue (code 2) avec un message
+  qui cite la forme non interactive (`--select …`, `--list`, `--json`, `--dry-run`).
+- **Sélection explicite** (remplace le TUI) :
+  - `worktree cleanup --select <WORKTREE>...` : chemin du worktree (absolu ou relatif au cwd, comparé après canonicalisation)
+    ou nom exact de branche ; ambigu ou introuvable → erreur, rien n'est fait. `--keep-branch` / `--keep-neon` décochent
+    les options D3 pour toute la sélection. Le `primary` n'est jamais sélectionnable.
+  - `db cleanup --select <NEON_ID>...` (IDs seulement, jamais de nom), `--orphans`, `--archived` (cumulables, mêmes règles
+    que `o`/`A`).
+- **Confirmation** : le plan calcule la confirmation requise comme dans le TUI. Niveau `y` → `--yes` suffit. Niveau phrase →
+  `--confirm "<phrase exacte>"` obligatoire (`--yes` seul est refusé). Sans `--yes`/`--confirm` → refus. Un refus de
+  confirmation sort en code **2**, liste les risques et la phrase attendue (en JSON : `kind: "confirmation_required"`,
+  champs `confirmation` et `risks`). Les re-vérifications de l'exécuteur (re-scan, relecture Neon) s'appliquent à l'identique.
+- **Prévisualisation** : `--dry-run` combiné à une sélection imprime le plan ; avec `--json` :
+  `{"dry_run": true, "items": [...actions, risques par item...], "confirmation": {"kind": "yes"} | {"kind": "phrase", "phrase": "..."}}`.
+  Un agent fait donc `--dry-run --json`, lit `confirmation`, puis relance avec `--yes` ou `--confirm`.
+- **Exécution** : sans TTY, progression en lignes sur stderr ; avec `--json`, rapport final sur stdout
+  (`{"summary": {...}, "items": [{"id", "status": "done|failed|refused|not_run", "reason"?, "actions": [...]}]}`).
+- **Codes de sortie** : 0 succès, 1 erreur ou au moins un échec, **2 usage invalide ou confirmation manquante** (comme clap),
+  130/143 signal.
+- **Découverte** : chaque commande a un `after_long_help` avec exemples (dont le parcours agent) ; `cli/AGENTS.md` décrit
+  le contrat (sorties JSON, codes, confirmations) et le README y renvoie. `NO_COLOR` respecté par `--list`.
 
 ## Architecture
 
@@ -178,10 +209,22 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - Parsing d'URL via `url` (mots de passe encodés, `sslmode=require` ajouté si absent), mêmes 12 clés que le script actuel.
   - `reset` : supprime si existe puis sync, sans repasser par `mise run`. `list` : tableau lisible + `--json`.
   - Critère : tests `envfile` (clé présente/absente/commentée, valeur avec `"` et `$`) ; tests de flux avec `FakeRunner`.
+  - Mode agent : `--json` partout (`status`, `list`, et rapport de `sync`/`delete`/`reset`), `--dry-run` sur `delete`/`reset`/`sync`,
+    aucune invite (parité scripts).
+
+- [ ] **Phase 7b — Mode agent sur `worktree cleanup` et `db cleanup`** (D7)
+  - Flags `--select`, `--keep-branch`, `--keep-neon`, `--orphans`, `--archived`, `--yes`, `--confirm` ; plan et exécution
+    réutilisent `plan.rs` / `execute_with` / `db::plan::execute` (aucune règle dupliquée).
+  - `--dry-run --json`, rapport JSON, erreurs JSON globales (dans `main.rs`/`run` : toute erreur sous `--json` → document
+    erreur), code 2 pour usage/confirmation. Progression stderr sans TTY.
+  - `after_long_help` sur toutes les commandes ; `cli/AGENTS.md`.
+  - Critère : tests d'intégration sans TTY (`NoUi`) : sélection par chemin et par branche, ambiguïté, phrase manquante/
+    fausse/juste par niveau de risque, `--yes` refusé sur un plan à phrase, dry-run JSON, rapport JSON ; `db cleanup`
+    `--orphans --yes` avec `FakeRunner`.
 
 - [ ] **Phase 8 — `worktree ceiling`**
   - `toml_edit` sur `miserc.toml` (`MISE_CONFIG_DIR` > `XDG_CONFIG_HOME/mise` > `~/.config/mise`), gère tableau multi-ligne, idempotent.
-  - Critère : parité avec `tests/worktree-ceiling.sh` + cas multi-ligne.
+  - Critère : parité avec `tests/worktree-ceiling.sh` + cas multi-ligne. `--json` (`{"miserc", "entry", "changed"}`) et `--dry-run`.
 
 - [ ] **Phase 9 — Distribution et bascule**
   - Workflow de release sur tag `v*` : build matrice, archives nommées pour la détection d'assets du backend `github:` de mise (à vérifier dans la doc mise).
