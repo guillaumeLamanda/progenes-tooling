@@ -113,7 +113,7 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
     ahead/behind, dernier commit, branche par défaut (`origin/HEAD`), `worktree remove [--force…]`, `prune`, `branch -d/-D`.
   - Critère : tests d'intégration sur dépôts temporaires (copier la mise en place de `tests/worktree-cleanup.sh` : `GIT_CONFIG_GLOBAL=/dev/null`, etc.).
 
-- [ ] **Phase 2 — Couche système : gh, neon, vercel**
+- [x] **Phase 2 — Couche système : gh, neon, vercel**
   - `gh` : `repo view` (nameWithOwner, defaultBranchRef), requête GraphQL groupée des PR.
   - `neon` : branches list (JSON → `NeonBranch`), create, delete par ID, connection-string (pooled/direct) ; nommage des branches.
   - `vercel` : `vc env pull <file> --yes`.
@@ -209,3 +209,34 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - Points ouverts : l'ordre des worktrees liés est celui de git (nom du dossier admin), l'UI devra trier elle-même ;
     les messages d'erreur git suivent la locale de l'utilisateur (pas de `LC_ALL=C` en production, on n'analyse jamais stderr) ;
     `worktree_prune` est global (git n'a pas de prune ciblé), la phase 3 choisira entre lui et `worktree remove` pour `prunable`.
+- 2026-12-15 — Phase 2 terminée. `src/sys/{gh,neon,vercel}.rs`, fixtures JSON `tests/fixtures/{gh,neon}/` (lues par
+  `include_str!` depuis les tests unitaires) ; 21 tests unitaires `FakeRunner`. Dépendances `serde` 1.0.230 (derive) et
+  `serde_json` 1.0.157. `exec.rs` et `git.rs` inchangés.
+  - API `sys::gh` : `Gh<'a>::new(runner, dir)` (toutes les commandes `gh` tournent avec `dir` comme cwd).
+    `repo_view() -> Result<RepoInfo { name_with_owner, owner, name, default_branch: Option<String> }>` (`None` : dépôt vide).
+    `pull_requests(&RepoInfo, &[String]) -> PrLookupResult` (**pas de `Result`** : n'échoue jamais),
+    `PrLookupResult { prs: HashMap<String, PrLookup>, error: Option<String> }` + `get(branch) -> &PrLookup`
+    (`Unknown` pour une branche non demandée). `PrLookup { Found(PullRequest), None, Unknown }`,
+    `PullRequest { number, state: PrState { Open, Closed, Merged }, head_oid, updated_at, url, title }` + `matches_head(local)`
+    (faux si `local` vide), `PrState::as_str()` (minuscules). `build_pr_query(n)` public, `PR_CHUNK_SIZE = 50`.
+  - Requête : alias `b<i>`, variables `$owner`, `$name`, `$h<i>` passées par `-f` (chaînes brutes : pas de conversion de
+    type ni de lecture `@fichier` comme avec `-F`) ; le texte de la requête ne contient jamais de nom de branche.
+    Doublons dédupliqués, liste vide → aucun appel. Sélection : `isCrossRepository == false`, `updatedAt` max
+    (comparaison de chaînes ISO 8601 UTC ; premier en cas d'égalité).
+  - Échecs : un appel (chunk) qui ne démarre pas, sort en non-zéro ou rend un JSON illisible → toutes ses branches `Unknown`,
+    message ajouté à `error` (une ligne par échec) ; les autres chunks restent valables. Réponse partielle (`errors` GraphQL,
+    alias `null` ou absent) → ces branches `Unknown`, les autres gardées, messages GraphQL dans `error`. `repository: null` → tout `Unknown`.
+  - API `sys::neon` : `neon_branch_name(prefix, git_branch)` (octet par octet, préfixe aussi assaini ; le défaut `preview/`
+    revient à la config). `NeonBranch { id, name, parent_id, default (default || primary), protected, state ("unknown" si absent),
+    created_at, updated_at }` + `is_deletable()` (ni default, ni protected, ni `main`) + `is_archived()` ; `parse_branches(bytes)` public.
+    `Neon<'a>::new(runner)` : `branches(project)`, `find_by_name(project, name) -> Option`, `create(project, name, parent)
+    -> Result<Option<NeonBranch>>` (lit `.branch` de `--output json` ; `None` si la commande a réussi mais le JSON est illisible :
+    la branche existe, ne pas réessayer), `delete_by_id(project, id)`, `connection_string(project, name, pooled)` (rogné,
+    erreur si vide). Programme `neon`. Toutes les erreurs gardent stderr (`Output::check` + contexte).
+  - API `sys::vercel` : `Vercel<'a>::new(runner)`, `env_pull(cwd, file)` → `vc env pull <file> --yes` dans `cwd` ;
+    l'erreur dit « are you authenticated? Run: vc login » et garde stderr (le script bash le jetait).
+  - Types publics `Serialize` (pour `--json` des phases 3/7) ; désérialisation tolérante (champs inconnus ignorés).
+  - Points ouverts : `first: 10` PR par branche avant filtrage des forks (le bash prenait 100) : une branche avec plus de 10 PR
+    récentes de forks au même nom pourrait passer à `None` à tort, jugé négligeable. `neon branches create` passe maintenant
+    `--output json` (le bash jetait la sortie). Les noms de branche Neon commençant par `-` ne sont pas protégés par `--`
+    dans l'argv neonctl (impossible depuis un nom git valide avec le préfixe par défaut).

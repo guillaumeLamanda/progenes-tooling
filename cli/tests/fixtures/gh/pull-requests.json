@@ -1,0 +1,86 @@
+{
+  "data": {
+    "repository": {
+      "b0": {
+        "nodes": [
+          {
+            "number": 12,
+            "state": "OPEN",
+            "headRefOid": "1111111111111111111111111111111111111111",
+            "isCrossRepository": false,
+            "updatedAt": "2026-12-01T10:00:00Z",
+            "url": "https://github.com/progenes/phoenix/pull/12",
+            "title": "Add image zoom"
+          }
+        ]
+      },
+      "b1": {
+        "nodes": [
+          {
+            "number": 31,
+            "state": "MERGED",
+            "headRefOid": "2222222222222222222222222222222222222222",
+            "isCrossRepository": false,
+            "updatedAt": "2026-11-20T08:30:00Z",
+            "url": "https://github.com/progenes/phoenix/pull/31",
+            "title": "Fix login"
+          },
+          {
+            "number": 29,
+            "state": "CLOSED",
+            "headRefOid": "3333333333333333333333333333333333333333",
+            "isCrossRepository": false,
+            "updatedAt": "2026-11-02T08:30:00Z",
+            "url": "https://github.com/progenes/phoenix/pull/29",
+            "title": "Fix login (first try)"
+          }
+        ]
+      },
+      "b2": {
+        "nodes": [
+          {
+            "number": 77,
+            "state": "OPEN",
+            "headRefOid": "4444444444444444444444444444444444444444",
+            "isCrossRepository": true,
+            "updatedAt": "2026-12-10T00:00:00Z",
+            "url": "https://github.com/progenes/phoenix/pull/77",
+            "title": "Fork PR on the same branch name"
+          },
+          {
+            "number": 40,
+            "state": "CLOSED",
+            "headRefOid": "5555555555555555555555555555555555555555",
+            "isCrossRepository": false,
+            "updatedAt": "2026-10-01T00:00:00Z",
+            "url": "https://github.com/progenes/phoenix/pull/40",
+            "title": "Old attempt"
+          },
+          {
+            "number": 41,
+            "state": "CLOSED",
+            "headRefOid": "6666666666666666666666666666666666666666",
+            "isCrossRepository": false,
+            "updatedAt": "2026-10-05T00:00:00Z",
+            "url": "https://github.com/progenes/phoenix/pull/41",
+            "title": "Newer attempt, listed out of order"
+          }
+        ]
+      },
+      "b3": { "nodes": [] },
+      "b4": {
+        "nodes": [
+          {
+            "number": 90,
+            "state": "OPEN",
+            "headRefOid": "7777777777777777777777777777777777777777",
+            "isCrossRepository": true,
+            "updatedAt": "2026-12-12T00:00:00Z",
+            "url": "https://github.com/progenes/phoenix/pull/90",
+            "title": "Only a fork PR"
+          }
+        ]
+      }
+    }
+  }
+}
