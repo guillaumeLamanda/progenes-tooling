@@ -3,7 +3,13 @@
 pub mod db;
 pub mod worktree;
 
+use std::io::Write;
+use std::path::PathBuf;
+
 use clap::{Args, Parser, Subcommand};
+
+use crate::config::Config;
+use crate::sys::exec::Runner;
 
 /// Worktree and Neon database tooling for Progenes projects.
 #[derive(Debug, Parser)]
@@ -49,15 +55,28 @@ pub struct ListOrDryRun {
     pub dry_run: bool,
 }
 
+/// Everything a handler reads from the outside world, injectable in tests.
+pub struct Context<'a> {
+    /// Runs `git`, `gh`, `neon`, `vc`.
+    pub runner: &'a dyn Runner,
+    /// Working directory (the repository is found from it).
+    pub cwd: PathBuf,
+    pub config: Config,
+    /// Standard output (tables, JSON).
+    pub out: &'a mut dyn Write,
+    /// Standard error (warnings).
+    pub err: &'a mut dyn Write,
+}
+
 /// Runs a top-level command.
 ///
 /// # Errors
 ///
 /// Returns the handler's error.
-pub fn run(command: &Command) -> anyhow::Result<()> {
+pub fn run(command: &Command, ctx: &mut Context<'_>) -> anyhow::Result<()> {
     match command {
-        Command::Worktree(cmd) => worktree::run(cmd),
-        Command::Db(cmd) => db::run(cmd),
+        Command::Worktree(cmd) => worktree::run(cmd, ctx),
+        Command::Db(cmd) => db::run(cmd, ctx),
     }
 }
 

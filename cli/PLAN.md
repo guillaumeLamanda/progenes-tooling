@@ -49,13 +49,23 @@ Les tâches mise restent (mêmes noms, mêmes alias) et deviennent des relais ve
 | `unmerged` | propre, sans PR fusionnée correspondante | `worktree remove` | taper `remove unmerged` |
 | `dirty` | modifications ou fichiers non suivis | `worktree remove --force` | taper `discard changes` (liste des fichiers affichée) |
 | `locked` | verrouillé | `worktree remove --force --force` | taper `remove locked` (raison du verrou affichée) |
-| `prunable` | dossier disparu | `worktree prune` ciblé (`git worktree remove` ou `prune --expire now`) | `y` |
+| `prunable` | dossier disparu | `worktree remove` sans `--force` (git accepte un dossier absent ; jamais de `prune` global) | `y` |
 | `default-branch` | main/master/branche par défaut | comme son état de fichiers | taper `remove default` |
 | `current` | worktree courant | lancé via `git -C <primary>` | taper `remove current`, avertir que le shell reste dans un dossier supprimé |
 | `primary` | checkout principal | impossible | ligne non sélectionnable |
 
   Suppression de la branche locale : `git branch -d` si fusionnée, sinon `-D` et la confirmation `unmerged` s'applique.
   Jamais si la branche est extraite dans un autre worktree restant.
+- Risques cumulés (phase 3) : un worktree porte un **ensemble** de risques. Gravité croissante
+  `unmerged < default-branch < dirty < locked < current` (`prunable` informatif, `primary` non sélectionnable).
+  La confirmation d'un plan est la phrase du risque **le plus grave** présent parmi les worktrees retenus,
+  `y` si tout est `safe` ou seulement `prunable` ; la revue liste **tous** les risques de chaque ligne.
+- `unmerged` = pas de PR fusionnée dont la tête = HEAD local (`none`, `unknown`, `open`, `closed`, `merged*`), ou état
+  de fusion de la branche inconnu. Une PR fusionnée correspondante suffit même si la branche n'est pas ancêtre de la
+  branche par défaut (squash merge) : la branche part alors en `-D` **sans** phrase `unmerged` (la PR contient tout).
+- Statut illisible = `dirty`, sauf pour un worktree `prunable` (dossier absent, rien à perdre).
+- La branche locale par défaut (`main`, `master`, branche par défaut du dépôt) n'est **jamais** supprimée, ni sa branche
+  Neon. La branche Neon suit les mêmes refus que la branche locale (détachée, par défaut, extraite ailleurs).
 
 ## Architecture
 
@@ -119,7 +129,7 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - `vercel` : `vc env pull <file> --yes`.
   - Critère : tests unitaires avec `FakeRunner` + JSON d'exemple dans `cli/tests/fixtures/`.
 
-- [ ] **Phase 3 — Modèle, risques, plan d'actions (sans UI)**
+- [x] **Phase 3 — Modèle, risques, plan d'actions (sans UI)**
   - Inventaire worktree (git + PR + branche Neon liée), classification de risque (tableau ci-dessus), inventaire Neon croisé (orphelines).
   - `plan.rs` : sélection + options → actions ordonnées (worktree, puis branche locale, puis Neon) + confirmation requise (la plus forte).
   - `execute.rs` : re-scan avant chaque worktree, continue après un échec, rapport final (`N removed, M failed`).
@@ -240,3 +250,63 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
     récentes de forks au même nom pourrait passer à `None` à tort, jugé négligeable. `neon branches create` passe maintenant
     `--output json` (le bash jetait la sortie). Les noms de branche Neon commençant par `-` ne sont pas protégés par `--`
     dans l'argv neonctl (impossible depuis un nom git valide avec le préfixe par défaut).
+- 2026-12-15 — Phase 3 terminée. `src/{config,plan,execute,output}.rs`, `src/model/{mod,worktree,neon_branch,risk}.rs`,
+  `src/cmd/{worktree,db}/cleanup.rs` ; `tests/cleanup.rs` (12 tests : dépôts réels + `MixedRunner`) ; 26 tests unitaires
+  ajoutés (69 au total). Dépendance `unicode-width` 0.2.3 (largeur d'affichage, réutilisable par ratatui en phase 4).
+  - Entrée : `lib::run(cli)` (vrai environnement) et `lib::run_with(cli, &mut Context)` ;
+    `cmd::Context { runner: &dyn Runner, cwd, config, out: &mut dyn Write, err: &mut dyn Write }`, passé à tous les
+    handlers `run(cmd, ctx)`. `main.rs` inchangé. Mode interactif et `--dry-run` : erreur « not implemented yet (phase 5/6) ».
+  - `config::Config { neon_project_id: Option, neon_parent_branch, db_env_file, db_branch_prefix }` : `from_env()`,
+    `from_vars(paires)`, `Default` (= environnement vide), `require_neon_project()` → « NEON_PROJECT_ID not set in mise.toml ».
+    Vide = absent sauf `DB_BRANCH_PREFIX` (vide = pas de préfixe, comme `${…-preview/}`).
+  - `model::risk` : `Risk` (`Ord` = gravité : `Prunable < Unmerged < DefaultBranch < Dirty < Locked < Current < Primary`),
+    `as_str()` kebab-case, `confirmation()` ; `RiskSet` (`is_safe`, `contains`, `most_severe`, `is_subset`, `extend`,
+    `confirmation`, `label` = `safe` ou `a,b`) ; `Confirmation { None, Yes, Phrase(&'static str) }` ; `classify(&RiskFacts)` pur.
+  - `model::worktree::scan_worktrees(runner, cwd, &Config) -> Result<WorktreeInventory { rows, primary, default_branch,
+    warnings }>`. Appels : `worktree list`, `toplevel`, un `gh repo view`, une recherche PR groupée, un `neon branches list`,
+    puis par worktree `status`, `rev-list`, `log`, `merge-base --is-ancestor <branche> <défaut>` (toujours depuis le primaire).
+    Seule erreur fatale : pas de dépôt. `WorktreeRow` (champs du brief + `branch_merged: Option<bool>`) et
+    `compute_risks()` ; `NeonLink { NotConfigured, NoBranch, Unknown { error }, Missing { name }, Exists { branch } }`.
+    Tri : primaire, courant, nom de branche, détachés en dernier, puis chemin ; `rows[i].id == i`.
+    Branche par défaut : GitHub, sinon `origin/HEAD` ; `main`/`master` toujours. Courant = `git rev-parse --show-toplevel` du cwd.
+  - `model::neon_branch::scan_neon_branches(runner, cwd, &Config) -> Result<NeonInventory { rows, warnings }>` :
+    `NeonBranchRow { id, branch: NeonBranch, git_branch, worktree, pr, orphan }`, `is_orphan(…)` pur. Lien git : branche locale
+    dont `neon_branch_name(préfixe, b)` = nom Neon ; PR cherchée sur cette branche, sinon sur le nom sans préfixe. Git
+    indisponible → avertissement et aucune orpheline ; GitHub indisponible → PR `unknown`, aucune orpheline.
+  - `plan::build_plan(&inv, &[Selection { id, options: RowOptions { delete_branch, delete_neon } }]) -> Plan { items,
+    risks, confirmation, skipped }` ; `PlanItem { row (copie à la sélection), options, actions }` ;
+    `Action { RemoveWorktree { path, force }, DeleteBranch { name, force }, DeleteNeonBranch { id, name } }` ;
+    `Skipped { id, target: Worktree|Branch|NeonBranch, reason }` ; `force_level(&RiskSet)`. Items dans l'ordre de l'inventaire,
+    **worktree courant en dernier**. Deux worktrees retirés sur la même branche : suppressions branche/Neon portées par le dernier.
+  - `execute::execute(&plan, &git, &neon, project_id, &mut |Event| …) -> Report { removed, failed, details: Vec<ItemReport> }`.
+    `Event { ItemStarted, Refused, ActionStarted, ActionDone, ActionFailed, ActionSkipped, ItemFinished { ok } }`,
+    `ItemReport { id, path, refused, actions: Vec<(Action, ActionOutcome { Done, Failed, Skipped })> }`, `recheck(&git, &item)`
+    public. `Git` quelconque : `at_primary()` appelé une fois. Re-scan par item : même chemin, HEAD, branche, et risques
+    recalculés ⊆ risques à la sélection (PR/Neon/courant/défaut repris de la sélection). Le premier échec d'un item saute
+    ses actions suivantes (y compris Neon si `branch -d` échoue) ; les autres items continuent. `failed` compte les items.
+  - `output` : `render_table(headers, rows)` (largeur Unicode, 2 espaces, pas d'espace final, contrôles → `?`), `sanitize`,
+    `format_date` (UTC, sans crate de dates), `worktree_table`/`worktree_cells`, `neon_table`/`neon_cells`, `write_warnings`.
+    Cellules worktree : FILES `clean`/`dirty (N)`/`missing` (prunable)/`unknown` ; AHEAD/BEHIND `+a/-b` ou `-` ; PR `#N`/`none`/`?` ;
+    STATE état + `*` si tête ≠ HEAD ; NEON `-`/`?`/`none`/état Neon ; LAST COMMIT `AAAA-MM-JJ sujet`.
+    DB : PR `#N état` ; ORPHAN `yes`/`no` ; liste vide → « No deletable branches found. ». Avertissements sur stderr en `--list`.
+  - JSON (`--json`, stdout, `serde_json` indenté, avertissements dans le JSON, rien sur stderr) :
+    worktree `{ rows: [{ id, path, branch, head, files: { state: clean|dirty|unreadable, files?: [{ code, path, orig_path }] },
+    ahead_behind: { ahead, behind } | null, last_commit: { sha, unix_time, subject } | null, locked, prunable, is_primary,
+    is_current, is_default_branch, branch_merged, pr: { kind: found|none|unknown, pr?: { number, state: OPEN|CLOSED|MERGED,
+    head_oid, updated_at, url, title } }, neon: { kind: not_configured|no_branch|unknown|missing|exists, error?|name?|branch? },
+    risks: ["unmerged", …] }], primary, default_branch, warnings }` ;
+    db `{ rows: [{ id, branch: { id, name, parent_id, default, protected, state, created_at, updated_at }, git_branch, worktree,
+    pr, orphan }], warnings }`. Chemins en UTF-8 avec perte (`sys::serde_path`).
+  - Prunable (point ouvert de la phase 1) : vérifié (git 2.55 et test `git_worktree_remove_handles_a_missing_directory`) :
+    `git worktree remove <chemin>` sans `--force` retire un worktree dont le dossier a disparu et ne touche pas aux autres
+    entrées prunables. Choix : `RemoveWorktree` force 0, pas d'action `PruneWorktree`, jamais de `worktree prune` global.
+    Un worktree verrouillé au dossier absent n'est pas `prunable` pour git : il reste `locked` (+ `dirty` car illisible), force 2.
+  - Écarts au brief : `NeonLink` a une variante `NoBranch` (détaché) et des variantes à champs nommés (`Unknown { error }`,
+    `Exists { branch }`) pour le JSON à étiquette interne ; `Plan` a aussi `risks` (union) ; `Skipped` a une cible.
+    `sys` : `Serialize` ajouté à `FileStatus`/`ChangedFile`/`CommitInfo`, module `sys::serde_path` (crate-privé).
+  - Tests : `tests/common::MixedRunner` (git réel isolé, autres programmes sur `FakeRunner`, réponses GraphQL construites
+    depuis `set_pr`), `TestRepo::{rev, has_worktree, has_branch}`.
+  - Points ouverts : règle squash merge ci-dessus (à valider par l'utilisateur, elle assouplit la règle `-D` ⇒ `unmerged`) ;
+    `is_merged` compare à la branche par défaut **locale** (absente → `None` → `unmerged` + `-D`) alors que `git branch -d`
+    regarde l'amont de la branche : un `-d` peut encore être refusé (échec propre, rapporté) ; `LAST COMMIT` en UTC ;
+    les colonnes `--list` ne tronquent rien (sujets longs) ; GitHub indisponible n'empêche pas `db cleanup --list`.

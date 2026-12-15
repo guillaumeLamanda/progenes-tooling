@@ -1,9 +1,11 @@
 //! `progenes db …`
 
+pub mod cleanup;
+
 use anyhow::bail;
 use clap::Subcommand;
 
-use super::{ListFormat, ListOrDryRun};
+use super::{Context, ListFormat, ListOrDryRun};
 
 #[derive(Debug, Subcommand)]
 pub enum DbCommand {
@@ -25,14 +27,14 @@ pub enum DbCommand {
 ///
 /// # Errors
 ///
-/// Every subcommand fails until it is implemented.
-pub fn run(command: &DbCommand) -> anyhow::Result<()> {
+/// Returns the handler's error; unimplemented subcommands fail.
+pub fn run(command: &DbCommand, ctx: &mut Context<'_>) -> anyhow::Result<()> {
     match command {
         DbCommand::Sync => bail!("db sync: not implemented yet"),
         DbCommand::Status => bail!("db status: not implemented yet"),
         DbCommand::List(_) => bail!("db list: not implemented yet"),
         DbCommand::Delete => bail!("db delete: not implemented yet"),
         DbCommand::Reset => bail!("db reset: not implemented yet"),
-        DbCommand::Cleanup(_) => bail!("db cleanup: not implemented yet"),
+        DbCommand::Cleanup(opts) => cleanup::run(opts, ctx),
     }
 }

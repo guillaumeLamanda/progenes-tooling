@@ -1,9 +1,11 @@
 //! `progenes worktree …`
 
+pub mod cleanup;
+
 use anyhow::bail;
 use clap::Subcommand;
 
-use super::ListOrDryRun;
+use super::{Context, ListOrDryRun};
 
 #[derive(Debug, Subcommand)]
 pub enum WorktreeCommand {
@@ -17,10 +19,10 @@ pub enum WorktreeCommand {
 ///
 /// # Errors
 ///
-/// Every subcommand fails until it is implemented.
-pub fn run(command: &WorktreeCommand) -> anyhow::Result<()> {
+/// Returns the handler's error; unimplemented subcommands fail.
+pub fn run(command: &WorktreeCommand, ctx: &mut Context<'_>) -> anyhow::Result<()> {
     match command {
-        WorktreeCommand::Cleanup(_) => bail!("worktree cleanup: not implemented yet"),
+        WorktreeCommand::Cleanup(opts) => cleanup::run(opts, ctx),
         WorktreeCommand::Ceiling => bail!("worktree ceiling: not implemented yet"),
     }
 }

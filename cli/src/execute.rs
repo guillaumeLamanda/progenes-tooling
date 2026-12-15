@@ -1,0 +1,258 @@
+//! Runs a [`Plan`]: re-checks each worktree, then removes it, its local
+//! branch and its Neon branch, reporting progress through [`Event`]s.
+
+use std::path::PathBuf;
+
+use serde::Serialize;
+
+use crate::model::worktree::local_facts;
+use crate::plan::{Action, Plan, PlanItem};
+use crate::sys::git::Git;
+use crate::sys::neon::Neon;
+use crate::sys::serde_path;
+
+/// Progress of [`execute`], in order. `id` is the row id of the item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    ItemStarted {
+        id: usize,
+        path: PathBuf,
+    },
+    /// The re-check failed: nothing of this item runs.
+    Refused {
+        id: usize,
+        reason: String,
+    },
+    ActionStarted {
+        id: usize,
+        action: Action,
+    },
+    ActionDone {
+        id: usize,
+        action: Action,
+    },
+    ActionFailed {
+        id: usize,
+        action: Action,
+        error: String,
+    },
+    /// Not run because an earlier action of the item failed.
+    ActionSkipped {
+        id: usize,
+        action: Action,
+        reason: String,
+    },
+    ItemFinished {
+        id: usize,
+        ok: bool,
+    },
+}
+
+/// Outcome of one action.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", content = "message", rename_all = "snake_case")]
+pub enum ActionOutcome {
+    Done,
+    Failed(String),
+    Skipped(String),
+}
+
+/// Outcome of one plan item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ItemReport {
+    pub id: usize,
+    #[serde(serialize_with = "serde_path::lossy")]
+    pub path: PathBuf,
+    /// Why the re-check refused the item.
+    pub refused: Option<String>,
+    pub actions: Vec<(Action, ActionOutcome)>,
+}
+
+impl ItemReport {
+    /// Refused, or at least one action failed or was skipped.
+    #[must_use]
+    pub fn failed(&self) -> bool {
+        self.refused.is_some()
+            || self
+                .actions
+                .iter()
+                .any(|(_, o)| !matches!(o, ActionOutcome::Done))
+    }
+}
+
+/// Final report: `removed` worktrees, `failed` items (refused or with a failed action).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Report {
+    pub removed: usize,
+    pub failed: usize,
+    pub details: Vec<ItemReport>,
+}
+
+/// Re-reads the worktree of `item` and refuses when it is gone, its HEAD or
+/// branch changed, or it carries a risk it did not have at selection time.
+/// PR, Neon, current and default-branch facts come from the selection-time row.
+///
+/// # Errors
+///
+/// The refusal reason.
+pub fn recheck(git: &Git<'_>, item: &PlanItem) -> Result<(), String> {
+    let old = &item.row;
+    let entries = git
+        .worktrees()
+        .map_err(|e| format!("cannot list worktrees: {e:#}"))?;
+    let entry = entries
+        .iter()
+        .find(|e| e.path == old.path)
+        .ok_or_else(|| "the worktree is no longer listed by git".to_owned())?;
+    if entry.head != old.head {
+        return Err(format!(
+            "HEAD changed ({} → {})",
+            old.head.as_deref().unwrap_or("none"),
+            entry.head.as_deref().unwrap_or("none")
+        ));
+    }
+    if entry.branch != old.branch {
+        return Err(format!(
+            "branch changed ({} → {})",
+            old.branch.as_deref().unwrap_or("detached"),
+            entry.branch.as_deref().unwrap_or("detached")
+        ));
+    }
+    let facts = local_facts(git, entry).map_err(|e| format!("cannot read status: {e:#}"))?;
+    let mut fresh = old.clone();
+    fresh.is_primary = entry.is_primary;
+    fresh.locked.clone_from(&entry.locked);
+    fresh.prunable.clone_from(&entry.prunable);
+    fresh.files = facts.files;
+    let risks = fresh.compute_risks();
+    if !risks.is_subset(&old.risks) {
+        let new: Vec<_> = risks
+            .iter()
+            .filter(|r| !old.risks.contains(*r))
+            .map(crate::model::risk::Risk::as_str)
+            .collect();
+        return Err(format!("new risk since selection: {}", new.join(", ")));
+    }
+    Ok(())
+}
+
+fn run_action(
+    git: &Git<'_>,
+    neon: &Neon<'_>,
+    project_id: Option<&str>,
+    action: &Action,
+) -> anyhow::Result<()> {
+    match action {
+        Action::RemoveWorktree { path, force } => git.worktree_remove(path, *force),
+        Action::DeleteBranch { name, force } => git.branch_delete(name, *force),
+        Action::DeleteNeonBranch { id, .. } => match project_id {
+            Some(project) => neon.delete_by_id(project, id),
+            None => anyhow::bail!("NEON_PROJECT_ID not set in mise.toml"),
+        },
+    }
+}
+
+/// Runs `plan` item by item. Each item is re-checked first ([`recheck`]); a
+/// refused item runs nothing. Within an item, the first failure skips the
+/// remaining actions (a worktree that stays keeps its branch and Neon branch);
+/// other items still run.
+///
+/// `git` may be bound to any worktree: every command runs from the primary
+/// one ([`Git::at_primary`]), so removing the current worktree is safe.
+pub fn execute(
+    plan: &Plan,
+    git: &Git<'_>,
+    neon: &Neon<'_>,
+    project_id: Option<&str>,
+    reporter: &mut dyn FnMut(Event),
+) -> Report {
+    let primary = git.at_primary();
+    let mut report = Report::default();
+    for item in &plan.items {
+        let id = item.row.id;
+        reporter(Event::ItemStarted {
+            id,
+            path: item.row.path.clone(),
+        });
+        let mut detail = ItemReport {
+            id,
+            path: item.row.path.clone(),
+            refused: None,
+            actions: Vec::new(),
+        };
+        let checked = match &primary {
+            Ok(git) => recheck(git, item).map(|()| git),
+            Err(e) => Err(format!("cannot find the main checkout: {e:#}")),
+        };
+        match checked {
+            Err(reason) => {
+                reporter(Event::Refused {
+                    id,
+                    reason: reason.clone(),
+                });
+                detail.refused = Some(reason);
+            }
+            Ok(git) => {
+                let mut failure: Option<String> = None;
+                for action in &item.actions {
+                    if let Some(prev) = &failure {
+                        let reason = format!("not run: {prev}");
+                        reporter(Event::ActionSkipped {
+                            id,
+                            action: action.clone(),
+                            reason: reason.clone(),
+                        });
+                        detail
+                            .actions
+                            .push((action.clone(), ActionOutcome::Skipped(reason)));
+                        continue;
+                    }
+                    reporter(Event::ActionStarted {
+                        id,
+                        action: action.clone(),
+                    });
+                    match run_action(git, neon, project_id, action) {
+                        Ok(()) => {
+                            if matches!(action, Action::RemoveWorktree { .. }) {
+                                report.removed += 1;
+                            }
+                            reporter(Event::ActionDone {
+                                id,
+                                action: action.clone(),
+                            });
+                            detail.actions.push((action.clone(), ActionOutcome::Done));
+                        }
+                        Err(e) => {
+                            let error = format!("{e:#}");
+                            failure = Some(
+                                match action {
+                                    Action::RemoveWorktree { .. } => "the worktree was not removed",
+                                    Action::DeleteBranch { .. } => "the branch was not deleted",
+                                    Action::DeleteNeonBranch { .. } => {
+                                        "the Neon branch was not deleted"
+                                    }
+                                }
+                                .to_owned(),
+                            );
+                            reporter(Event::ActionFailed {
+                                id,
+                                action: action.clone(),
+                                error: error.clone(),
+                            });
+                            detail
+                                .actions
+                                .push((action.clone(), ActionOutcome::Failed(error)));
+                        }
+                    }
+                }
+            }
+        }
+        let ok = !detail.failed();
+        if !ok {
+            report.failed += 1;
+        }
+        reporter(Event::ItemFinished { id, ok });
+        report.details.push(detail);
+    }
+    report
+}

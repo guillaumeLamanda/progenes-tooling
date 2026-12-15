@@ -9,6 +9,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, anyhow, bail};
+use serde::Serialize;
 
 use super::exec::{Cmd, Output, Runner};
 
@@ -31,7 +32,10 @@ pub struct WorktreeEntry {
 }
 
 /// Working-tree state from `git status`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// JSON: `{"state": "clean"}`, `{"state": "dirty", "files": […]}`, `{"state": "unreadable"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", content = "files", rename_all = "lowercase")]
 pub enum FileStatus {
     Clean,
     /// Modified, staged, deleted, conflicted or untracked files.
@@ -40,19 +44,21 @@ pub enum FileStatus {
     Unreadable,
 }
 
-/// One `git status --porcelain=v1` entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One `git status --porcelain=v1` entry. Paths serialize lossily as UTF-8.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChangedFile {
     /// Two-letter `XY` code, e.g. ` M`, `??`, `R `.
     pub code: String,
     /// Path relative to the worktree root (destination for renames and copies).
+    #[serde(serialize_with = "super::serde_path::lossy")]
     pub path: PathBuf,
     /// Source path of a rename or copy.
+    #[serde(serialize_with = "super::serde_path::lossy_opt")]
     pub orig_path: Option<PathBuf>,
 }
 
 /// A commit's identity for display.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CommitInfo {
     pub sha: String,
     /// Committer date, seconds since the epoch.
