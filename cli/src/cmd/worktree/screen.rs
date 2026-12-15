@@ -12,7 +12,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 pub use crate::cmd::interactive::lines_text;
-use crate::execute::{Event, Report};
+use crate::execute::{ActionOutcome, DEFAULT_JOBS, Event, Report};
 use crate::model::risk::{Risk, RiskSet};
 use crate::model::worktree::{NeonLink, WorktreeInventory, WorktreeRow};
 use crate::output::{format_date, risk_cell, worktree_cells};
@@ -250,6 +250,7 @@ pub struct WorktreeScreen {
     options: BTreeMap<usize, RowOptions>,
     plan: Option<Plan>,
     dry_run: bool,
+    jobs: usize,
 }
 
 impl WorktreeScreen {
@@ -261,7 +262,15 @@ impl WorktreeScreen {
             options: BTreeMap::new(),
             plan: None,
             dry_run,
+            jobs: DEFAULT_JOBS,
         }
+    }
+
+    /// Parallel removals announced by the review (`--jobs`).
+    #[must_use]
+    pub fn with_jobs(mut self, jobs: usize) -> Self {
+        self.jobs = jobs.max(1);
+        self
     }
 
     #[must_use]
@@ -338,11 +347,11 @@ impl WorktreeScreen {
 /// and what they imply, skipped deletions with their reason, then the union
 /// of risks. Used by the review dialog and printed by `--dry-run`.
 #[must_use]
-pub fn review_lines(plan: &Plan) -> Vec<Line<'static>> {
+pub fn review_lines(plan: &Plan, jobs: usize) -> Vec<Line<'static>> {
     let bold = Style::new().add_modifier(Modifier::BOLD);
     let dim = Style::new().add_modifier(Modifier::DIM);
     let warn = Style::new().fg(Color::Red);
-    let mut lines = review_header(plan);
+    let mut lines = review_header(plan, jobs);
     for item in &plan.items {
         let row = &item.row;
         lines.push(Line::from(vec![
@@ -417,7 +426,7 @@ pub fn review_lines(plan: &Plan) -> Vec<Line<'static>> {
 
 /// Union of risks, then the warnings that must be seen without scrolling:
 /// the current worktree, and how many changed files will be lost.
-fn review_header(plan: &Plan) -> Vec<Line<'static>> {
+fn review_header(plan: &Plan, jobs: usize) -> Vec<Line<'static>> {
     let warn = Style::new().fg(Color::Red).add_modifier(Modifier::BOLD);
     let risks = if plan.risks.is_safe() {
         "none (safe)".to_owned()
@@ -466,14 +475,28 @@ fn review_header(plan: &Plan) -> Vec<Line<'static>> {
         text.push('.');
         lines.push(Line::styled(text, warn));
     }
+    lines.push(Line::raw(jobs_text(jobs)));
     lines.push(Line::raw(""));
     lines
 }
 
+/// How the removals run, for the review: `Up to 4 removals in parallel
+/// (--jobs 4); …`.
+#[must_use]
+pub fn jobs_text(jobs: usize) -> String {
+    if jobs > 1 {
+        format!(
+            "Up to {jobs} removals in parallel (--jobs {jobs}); local branch and Neon deletions run one at a time."
+        )
+    } else {
+        "One removal at a time (--jobs 1).".to_owned()
+    }
+}
+
 /// [`review_lines`] as plain text (`--dry-run`).
 #[must_use]
-pub fn plan_text(plan: &Plan) -> String {
-    lines_text(&review_lines(plan))
+pub fn plan_text(plan: &Plan, jobs: usize) -> String {
+    lines_text(&review_lines(plan, jobs))
 }
 
 /// Progress lines for `event` (none for some events).
@@ -508,7 +531,69 @@ pub fn event_lines(event: &Event) -> Vec<Line<'static>> {
             format!("  - {}: {reason}", action_text(action)),
             dim,
         )],
+        Event::Retrying {
+            attempt,
+            max,
+            delay,
+            ..
+        } => vec![Line::styled(
+            format!(
+                "  ↻ Neon project locked: attempt {attempt}/{max} in {}s",
+                delay.as_secs()
+            ),
+            dim,
+        )],
     }
+}
+
+/// The final report in plan order: each started item with its outcome
+/// (the lines of [`event_lines`]), then the items not run.
+#[must_use]
+pub fn report_lines(plan: &Plan, report: &Report) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    for detail in &report.details {
+        let id = detail.id;
+        let mut events = vec![Event::ItemStarted {
+            id,
+            path: detail.path.clone(),
+        }];
+        if let Some(reason) = &detail.refused {
+            events.push(Event::Refused {
+                id,
+                reason: reason.clone(),
+            });
+        }
+        for (action, outcome) in &detail.actions {
+            let action = action.clone();
+            events.push(match outcome {
+                ActionOutcome::Done => Event::ActionDone { id, action },
+                ActionOutcome::Failed(error) => Event::ActionFailed {
+                    id,
+                    action,
+                    error: error.clone(),
+                },
+                ActionOutcome::Skipped(reason) => Event::ActionSkipped {
+                    id,
+                    action,
+                    reason: reason.clone(),
+                },
+            });
+        }
+        lines.extend(events.iter().flat_map(event_lines));
+    }
+    let dim = Style::new().add_modifier(Modifier::DIM);
+    for item in plan
+        .items
+        .iter()
+        .filter(|item| report.details.iter().all(|d| d.id != item.row.id))
+    {
+        lines.push(Line::styled(
+            format!("▸ {}", item.row.path.to_string_lossy()),
+            dim,
+        ));
+        lines.push(Line::styled("  - not run (interrupted)", dim));
+    }
+    lines
 }
 
 /// `N removed, M failed · local branches deleted: X · Neon branches deleted: Y`
@@ -672,7 +757,7 @@ impl Screen for WorktreeScreen {
         };
         let review = Review {
             title: self.title_count(plan.items.len()),
-            body: review_lines(&plan),
+            body: review_lines(&plan, self.jobs),
             confirm,
         };
         self.plan = Some(plan);

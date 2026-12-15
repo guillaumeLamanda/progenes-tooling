@@ -7,7 +7,7 @@
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 
-use super::exec::{Cmd, Runner};
+use super::exec::{Cmd, CommandError, Runner};
 
 /// Neon branch name for `git_branch`: `prefix + git_branch` with every byte
 /// outside `[A-Za-z0-9/._-]` replaced by `-`, prefix included.
@@ -28,6 +28,20 @@ pub fn neon_branch_name(prefix: &str, git_branch: &str) -> String {
             }
         })
         .collect()
+}
+
+/// Whether `err` is a `neon` failure caused by a lock on the project or the
+/// branch (HTTP 423, "locked"): another operation is running, retrying later
+/// may succeed. Only the command's stderr is looked at (case-insensitive), never
+/// the context (branch IDs could contain `423`).
+#[must_use]
+pub fn is_locked_error(err: &anyhow::Error) -> bool {
+    err.chain()
+        .filter_map(|e| e.downcast_ref::<CommandError>())
+        .any(|e| {
+            let stderr = e.stderr.to_ascii_lowercase();
+            stderr.contains("423") || stderr.contains("locked")
+        })
 }
 
 /// A Neon branch as `neon branches list --output json` describes it.
@@ -409,6 +423,36 @@ mod tests {
             text.contains("cannot delete Neon branch br-bad") && text.contains("boom"),
             "{text}"
         );
+        assert!(!is_locked_error(&err));
+    }
+
+    #[test]
+    fn locked_errors_are_recognised_from_stderr_only() {
+        let fake = FakeRunner::new();
+        fake.on_prefix(
+            ["neon", "branches", "delete", "br-a"],
+            Output::failure(1, "ERROR: Request failed with status code 423"),
+        )
+        .on_prefix(
+            ["neon", "branches", "delete", "br-b"],
+            Output::failure(1, "project already has running operations, scheduling of new ones is prohibited: LOCKED"),
+        )
+        .on_prefix(
+            ["neon", "branches", "delete", "br-423"],
+            Output::failure(1, "not found"),
+        );
+        let neon = Neon::new(&fake);
+        assert!(is_locked_error(
+            &neon.delete_by_id("p", "br-a").unwrap_err()
+        ));
+        assert!(is_locked_error(
+            &neon.delete_by_id("p", "br-b").unwrap_err()
+        ));
+        assert!(
+            !is_locked_error(&neon.delete_by_id("p", "br-423").unwrap_err()),
+            "the ID in the context does not count"
+        );
+        assert!(!is_locked_error(&anyhow::anyhow!("423 locked")));
     }
 
     #[test]

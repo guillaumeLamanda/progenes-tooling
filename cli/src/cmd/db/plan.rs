@@ -5,6 +5,9 @@
 //! once, right before the first deletion, then deletes **by ID**, refusing a
 //! branch whose ID is gone or that became default/protected.
 
+use std::time::Duration;
+
+use crate::execute::neon_retry::{Sleeper, delete_neon_branch};
 use crate::model::neon_branch::NeonBranchRow;
 use crate::model::risk::Confirmation;
 use crate::sys::gh::{PrLookup, PrState};
@@ -100,6 +103,14 @@ pub enum NeonEvent {
         branch_id: String,
         error: String,
     },
+    /// The project is locked; attempt `attempt` of `max` starts after `delay`.
+    Retrying {
+        id: usize,
+        branch_id: String,
+        attempt: u32,
+        max: u32,
+        delay: Duration,
+    },
 }
 
 /// Final report of [`execute`].
@@ -125,11 +136,14 @@ fn refusal(row: &NeonBranchRow, current: &[NeonBranch]) -> Option<String> {
 }
 
 /// Deletes the branches of `plan` by ID, after re-reading the branch list.
-/// Continues after a failure; `stop` is checked before each branch.
+/// Continues after a failure; `stop` is checked before each branch. A
+/// deletion refused because the project is locked is retried
+/// ([`delete_neon_branch`], waits through `sleep`).
 pub fn execute(
     plan: &NeonPlan,
     neon: &Neon<'_>,
     project: &str,
+    sleep: &Sleeper<'_>,
     reporter: &mut dyn FnMut(NeonEvent),
     stop: &dyn Fn() -> bool,
 ) -> NeonReport {
@@ -158,7 +172,16 @@ pub fn execute(
             reporter(NeonEvent::Refused { id, reason });
             continue;
         }
-        match neon.delete_by_id(project, &branch_id) {
+        let deleted = delete_neon_branch(neon, project, &branch_id, sleep, &mut |retry| {
+            reporter(NeonEvent::Retrying {
+                id,
+                branch_id: branch_id.clone(),
+                attempt: retry.attempt,
+                max: retry.max,
+                delay: retry.delay,
+            });
+        });
+        match deleted {
             Ok(()) => {
                 report.deleted += 1;
                 reporter(NeonEvent::Deleted { id, branch_id });
@@ -181,6 +204,8 @@ mod tests {
     use super::*;
     use crate::sys::exec::{FakeRunner, Output};
     use crate::sys::gh::PullRequest;
+
+    fn no_sleep(_: Duration) {}
 
     pub(crate) fn nb(id: &str, state: &str) -> NeonBranch {
         NeonBranch {
@@ -320,6 +345,7 @@ mod tests {
             &plan,
             &Neon::new(&fake),
             "p",
+            &no_sleep,
             &mut |e| events.push(e),
             &|| false,
         );
@@ -365,7 +391,14 @@ mod tests {
             row(0, nb("a", "ready"), true),
             row(1, nb("b", "ready"), true),
         ]);
-        let report = execute(&plan, &Neon::new(&fake), "p", &mut |_| {}, &|| false);
+        let report = execute(
+            &plan,
+            &Neon::new(&fake),
+            "p",
+            &no_sleep,
+            &mut |_| {},
+            &|| false,
+        );
         assert_eq!(report.failed, 2);
         assert_eq!(fake.calls().len(), 1, "no delete");
 
@@ -380,6 +413,7 @@ mod tests {
             &plan,
             &Neon::new(&fake),
             "p",
+            &no_sleep,
             &mut |e| {
                 if matches!(e, NeonEvent::Started { .. }) {
                     started.set(started.get() + 1);
@@ -394,6 +428,44 @@ mod tests {
                 failed: 0,
                 not_run: 1
             }
+        );
+    }
+
+    #[test]
+    fn locked_deletions_are_retried_through_the_shared_retry() {
+        let fake = FakeRunner::new();
+        fake.on(LIST, Output::ok(list(&[nb("a", "ready")])));
+        let delete = ["neon", "branches", "delete", "a", "--project-id", "p"];
+        let locked = || Output::failure(1, "ERROR: Request failed with status code 423");
+        fake.on_once(delete, locked())
+            .on_once(delete, locked())
+            .on(delete, Output::ok(""));
+        let plan = NeonPlan::new(vec![row(0, nb("a", "ready"), true)]);
+        let slept = std::sync::Mutex::new(Vec::new());
+        let sleep = |d: Duration| slept.lock().unwrap().push(d);
+        let mut events = Vec::new();
+        let report = execute(
+            &plan,
+            &Neon::new(&fake),
+            "p",
+            &sleep,
+            &mut |e| events.push(e),
+            &|| false,
+        );
+        assert_eq!(report.deleted, 1);
+        let retries: Vec<u32> = events
+            .iter()
+            .filter_map(|e| match e {
+                NeonEvent::Retrying {
+                    attempt, max: 5, ..
+                } => Some(*attempt),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(retries, [2, 3]);
+        assert_eq!(
+            *slept.lock().unwrap(),
+            [Duration::from_secs(1), Duration::from_secs(2)]
         );
     }
 }

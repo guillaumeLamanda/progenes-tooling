@@ -517,9 +517,22 @@ pub fn new_app<S: Screen>(
     app
 }
 
-/// Progress callback handed to an executor by [`run_with_progress`]: log
-/// lines, and an optional status line (e.g. `Running: <command>`).
-pub type Emit<'a> = dyn FnMut(Vec<Line<'static>>, Option<String>) + 'a;
+/// What a progress update does to the running log.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LogUpdate {
+    /// Append lines to the log (a scrolling log).
+    Append(Vec<Line<'static>>),
+    /// Replace the log and its title (a status table, shown from the top).
+    Replace {
+        title: String,
+        lines: Vec<Line<'static>>,
+    },
+}
+
+/// Progress callback handed to an executor by [`run_with_progress`]: a log
+/// update, and an optional status line (e.g. `Running: <command>`). An empty
+/// `Append` just redraws and polls for an interruption.
+pub type Emit<'a> = dyn FnMut(LogUpdate, Option<String>) + 'a;
 
 /// Switches `app` to `Running` (`title`), then calls `run(emit, stop)`.
 /// `emit` logs lines, redraws and polls for an interruption (signal,
@@ -540,26 +553,39 @@ pub fn run_with_progress<S: Screen, R>(
 ) -> (R, Option<i32>) {
     app.start_running(title);
     let interrupt = Cell::new(None);
+    let stopping_line = || {
+        Line::styled(
+            stopping.to_owned(),
+            Style::new().add_modifier(Modifier::BOLD),
+        )
+    };
     let poll = |ui: &mut dyn Ui, app: &mut App<S>| {
         if interrupt.get().is_none()
             && let Ok(Some(signal)) = ui.poll_interrupt()
         {
             interrupt.set(Some(signal));
-            app.push_log(Line::styled(
-                stopping.to_owned(),
-                Style::new().add_modifier(Modifier::BOLD),
-            ));
+            app.push_log(stopping_line());
         }
     };
     let _ = ui.draw(&mut |frame| app.render(frame));
     poll(ui, app);
     let result = {
-        let mut emit = |lines: Vec<Line<'static>>, status: Option<String>| {
+        let mut emit = |update: LogUpdate, status: Option<String>| {
             if let Some(status) = status {
                 app.set_status(status);
             }
-            for line in lines {
-                app.push_log(line);
+            match update {
+                LogUpdate::Append(lines) => {
+                    for line in lines {
+                        app.push_log(line);
+                    }
+                }
+                LogUpdate::Replace { title, lines } => {
+                    app.replace_log(title, lines);
+                    if interrupt.get().is_some() {
+                        app.push_log(stopping_line());
+                    }
+                }
             }
             let _ = ui.draw(&mut |frame| app.render(frame));
             poll(ui, app);
@@ -573,8 +599,8 @@ pub fn run_with_progress<S: Screen, R>(
 
 /// Ends an execution: unless `interrupted`, shows `summary` on the Done
 /// screen until a key; then closes the UI (terminal restored) and prints
-/// the log again on `out` (so it stays in the scrollback), with
-/// `Interrupted: <summary>` when interrupted.
+/// `report` (default: the log) on `out` (so it stays in the scrollback),
+/// then the summary, as `Interrupted: <summary>` when interrupted.
 ///
 /// Returns the signal status, else `Failed` when `failed`, else `Success`.
 ///
@@ -587,9 +613,11 @@ pub fn finish_run<S: Screen>(
     summary: &str,
     interrupted: Option<i32>,
     failed: bool,
+    report: Option<&[Line<'static>]>,
     out: &mut dyn Write,
 ) -> anyhow::Result<Status> {
     let mut ui = ui;
+    let printed = lines_text(report.unwrap_or(app.log()));
     let signal = if let Some(signal) = interrupted {
         Some(signal)
     } else {
@@ -604,11 +632,11 @@ pub fn finish_run<S: Screen>(
     };
     drop(ui);
 
-    out.write_all(lines_text(app.log()).as_bytes())?;
+    out.write_all(printed.as_bytes())?;
     if interrupted.is_some() {
         writeln!(out, "\nInterrupted: {summary}")?;
     } else {
-        writeln!(out)?;
+        writeln!(out, "\n{summary}\n")?;
     }
     Ok(match signal {
         Some(signal) => Status::Interrupted(signal),

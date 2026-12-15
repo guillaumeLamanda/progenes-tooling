@@ -170,8 +170,11 @@ fn removes_selected_dirty_and_locked_worktrees_with_their_branches() {
     assert!(!t.has_branch("dirty"));
     assert!(!t.has_branch("locked"));
     assert!(t.has_branch("feat/clean"));
+    // Removed in parallel (--jobs 4 by default): completion order varies.
+    let mut deletes = neon_deletes(&f);
+    deletes.sort();
     assert_eq!(
-        neon_deletes(&f),
+        deletes,
         [
             "neon branches delete br-preview-dirty --project-id proj",
             "neon branches delete br-preview-locked --project-id proj",
@@ -367,13 +370,14 @@ fn signal_while_executing_stops_before_the_next_item() {
     let f = fixture();
     let t = &f.t;
     let ids = ids(&f, &t.repo, &[&f.dirty, &f.clean, &f.locked]);
-    // Poll 1: before the first item; poll 2: after its ItemStarted event.
+    // One item at a time. Poll 1: before the run; poll 2: first drawing of
+    // the status table; poll 3: after the first ItemStarted event.
     let mut ui = select(ScriptedUi::new(100, 30), &ids)
         .key(KeyCode::Enter)
         .text("remove locked")
         .key(KeyCode::Enter)
-        .signal_on_poll(2, SIGTERM);
-    let (result, out, _) = run(&f, &t.repo, CLEANUP, &mut ui);
+        .signal_on_poll(3, SIGTERM);
+    let (result, out, _) = run(&f, &t.repo, &[CLEANUP, &["--jobs", "1"]].concat(), &mut ui);
     let status = result.unwrap();
     assert_eq!(status, Status::Interrupted(SIGTERM));
     assert_eq!(status.code(), 143);

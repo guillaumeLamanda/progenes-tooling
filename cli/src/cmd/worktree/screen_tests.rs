@@ -469,9 +469,11 @@ fn dry_run_titles_and_plan_text() {
         s.title()
             .starts_with("worktree cleanup (dry run) · phoenix")
     );
-    let plain = plan_text(s.plan().unwrap());
+    let plain = plan_text(s.plan().unwrap(), 4);
     assert!(
-        plain.starts_with("Risks: none (safe)\n\n• chore/deps  [safe]\n"),
+        plain.starts_with(
+            "Risks: none (safe)\nUp to 4 removals in parallel (--jobs 4); local branch and Neon deletions run one at a time.\n\n• chore/deps  [safe]\n"
+        ),
         "{plain}"
     );
 }
@@ -634,4 +636,250 @@ fn snapshot_done_80() {
     app.push_log(Line::raw(summary));
     app.finish(summary);
     assert_snapshot!(draw(&mut app, 80, 16).backend());
+}
+
+// ---- status table (parallel run) -----------------------------------------
+
+fn status_events(plan: &Plan) -> Vec<Event> {
+    let item = |id: usize| plan.items.iter().find(|i| i.row.id == id).unwrap();
+    let path = |id: usize| item(id).row.path.clone();
+    let action = |id: usize, n: usize| item(id).actions[n].clone();
+    vec![
+        Event::ItemStarted {
+            id: 2,
+            path: path(2),
+        },
+        Event::ItemStarted {
+            id: 3,
+            path: path(3),
+        },
+        Event::ItemStarted {
+            id: 4,
+            path: path(4),
+        },
+        Event::ActionStarted {
+            id: 2,
+            action: action(2, 0),
+        },
+        Event::ActionDone {
+            id: 2,
+            action: action(2, 0),
+        },
+        Event::Refused {
+            id: 4,
+            reason: "HEAD changed (aaaaaaa → bbbbbbb)".into(),
+        },
+        Event::ItemFinished { id: 4, ok: false },
+        Event::ItemStarted {
+            id: 5,
+            path: path(5),
+        },
+        Event::ActionDone {
+            id: 5,
+            action: action(5, 0),
+        },
+        Event::ItemFinished { id: 5, ok: true },
+        Event::ItemStarted {
+            id: 7,
+            path: path(7),
+        },
+        Event::ActionDone {
+            id: 7,
+            action: action(7, 0),
+        },
+        Event::ActionStarted {
+            id: 7,
+            action: action(7, 1),
+        },
+        Event::ActionDone {
+            id: 7,
+            action: action(7, 1),
+        },
+        Event::ActionStarted {
+            id: 7,
+            action: action(7, 2),
+        },
+        Event::Retrying {
+            id: 7,
+            action: action(7, 2),
+            attempt: 2,
+            max: 5,
+            delay: std::time::Duration::from_secs(1),
+            error: "`neon` failed with exit code 1: 423 Locked".into(),
+        },
+        Event::ActionStarted {
+            id: 2,
+            action: action(2, 1),
+        },
+    ]
+}
+
+fn status_app(table: &super::super::status::StatusTable) -> App<WorktreeScreen> {
+    let mut app = app();
+    app.start_running("Removing 6 worktrees…");
+    app.replace_log(
+        format!("Removing 6 worktrees · {}", table.header()),
+        table.lines(),
+    );
+    app
+}
+
+#[test]
+fn status_table_tracks_each_item_in_plan_order() {
+    use super::super::status::{ItemState, StatusTable};
+    let (_, plan) = review_for(&[1, 2, 3, 4, 5, 7]);
+    let mut table = StatusTable::new(&plan, std::path::Path::new(ROOT));
+    assert_eq!(table.header(), "0/6 done");
+    for event in status_events(&plan) {
+        table.apply(&event);
+    }
+    assert_eq!(table.state(2), Some(&ItemState::DeletingBranch));
+    assert_eq!(table.state(3), Some(&ItemState::Removing));
+    assert_eq!(
+        table.state(4),
+        Some(&ItemState::Refused(
+            "HEAD changed (aaaaaaa → bbbbbbb)".into()
+        ))
+    );
+    assert_eq!(table.state(5), Some(&ItemState::Done));
+    assert_eq!(
+        table.state(7),
+        Some(&ItemState::RetryingNeon { attempt: 2, max: 5 })
+    );
+    assert_eq!(table.state(1), Some(&ItemState::Pending));
+    assert_eq!(table.header(), "2/6 done · 3 running");
+    let text = lines_text(&table.lines());
+    let order: Vec<&str> = text
+        .lines()
+        .skip(1)
+        .map(|l| l.split_whitespace().next().unwrap())
+        .collect();
+    assert_eq!(
+        order,
+        [
+            "chore/deps",
+            "feature/an-extremely-long-branc…",
+            "locked",
+            "gone",
+            "fix/squash",
+            "feat/current-work"
+        ]
+    );
+    let styles: Vec<_> = table.lines()[1..]
+        .iter()
+        .map(|l| l.spans[1].style.fg)
+        .collect();
+    assert_eq!(
+        styles,
+        [
+            Some(Color::Yellow),
+            Some(Color::Yellow),
+            Some(Color::Red),
+            Some(Color::Green),
+            Some(Color::Yellow),
+            None
+        ]
+    );
+}
+
+#[test]
+fn snapshot_status_table_running_80() {
+    use super::super::status::StatusTable;
+    let (_, plan) = review_for(&[1, 2, 3, 4, 5, 7]);
+    let mut table = StatusTable::new(&plan, std::path::Path::new(ROOT));
+    for event in status_events(&plan) {
+        table.apply(&event);
+    }
+    let mut app = status_app(&table);
+    assert_snapshot!(draw(&mut app, 80, 14).backend());
+}
+
+#[test]
+fn snapshot_status_table_done_80() {
+    use super::super::status::StatusTable;
+    let (_, plan) = review_for(&[1, 2, 3, 4, 5, 7]);
+    let mut table = StatusTable::new(&plan, std::path::Path::new(ROOT));
+    let mut events = status_events(&plan);
+    let item3 = plan.items.iter().find(|i| i.row.id == 3).unwrap();
+    events.extend([
+        Event::ActionDone {
+            id: 2,
+            action: plan.items.iter().find(|i| i.row.id == 2).unwrap().actions[1].clone(),
+        },
+        Event::ItemFinished { id: 2, ok: true },
+        Event::ActionFailed {
+            id: 3,
+            action: item3.actions[0].clone(),
+            error: format!(
+                "`git -C {ROOT} worktree remove --force {}` failed with exit code 128: fatal: '{}' contains modified or untracked files, use --force to delete it",
+                item3.row.path.display(),
+                item3.row.path.display()
+            ),
+        },
+        Event::ItemFinished { id: 3, ok: false },
+        Event::ItemFinished { id: 7, ok: true },
+    ]);
+    for event in &events {
+        table.apply(event);
+    }
+    let report = Report {
+        removed: 3,
+        failed: 2,
+        details: [2, 3, 4, 5, 7]
+            .iter()
+            .map(|&id| ItemReport {
+                id,
+                path: PathBuf::new(),
+                refused: None,
+                actions: Vec::new(),
+            })
+            .collect(),
+        not_run: 1,
+    };
+    table.finish(&report);
+    assert_eq!(table.header(), "6/6 done");
+    let mut app = status_app(&table);
+    let summary = "3 removed, 2 failed · local branches deleted: 2 · Neon branches deleted: 1 · 1 not run (interrupted)";
+    app.push_log(Line::raw(""));
+    app.push_log(Line::raw(summary));
+    app.finish(summary);
+    assert_snapshot!(draw(&mut app, 80, 14).backend());
+}
+
+#[test]
+fn report_lines_follow_plan_order_and_list_items_not_run() {
+    let (_, plan) = review_for(&[2, 5]);
+    let report = Report {
+        removed: 1,
+        failed: 0,
+        details: vec![ItemReport {
+            id: 2,
+            path: plan.items[0].row.path.clone(),
+            refused: None,
+            actions: plan.items[0]
+                .actions
+                .iter()
+                .map(|a| (a.clone(), ActionOutcome::Done))
+                .collect(),
+        }],
+        not_run: 1,
+    };
+    let text = lines_text(&report_lines(&plan, &report));
+    assert_eq!(
+        text,
+        format!(
+            "▸ {ROOT}/.worktrees/deps\n  ✓ git worktree remove {ROOT}/.worktrees/deps\n  ✓ git branch -d chore/deps\n  ✓ neon branches delete br-chore-deps (preview/chore/deps)\n▸ {ROOT}/.worktrees/gone\n  - not run (interrupted)\n"
+        )
+    );
+}
+
+#[test]
+fn review_mentions_the_jobs() {
+    let (review, plan) = review_for(&[2]);
+    assert!(
+        text(&review.body).contains("Up to 4 removals in parallel (--jobs 4)"),
+        "{}",
+        text(&review.body)
+    );
+    assert!(plan_text(&plan, 1).contains("One removal at a time (--jobs 1)."));
 }

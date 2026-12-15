@@ -180,6 +180,9 @@ pub struct App<S: Screen> {
     log_title: String,
     log: Vec<Line<'static>>,
     log_scroll: usize,
+    /// Show the log from its first line (a status table) rather than its
+    /// last ones (a scrolling log).
+    log_top: bool,
 }
 
 impl<S: Screen> App<S> {
@@ -198,6 +201,7 @@ impl<S: Screen> App<S> {
             log_title: String::new(),
             log: Vec::new(),
             log_scroll: 0,
+            log_top: false,
         }
     }
 
@@ -249,6 +253,15 @@ impl<S: Screen> App<S> {
         self.log_title = title.into();
         self.log.clear();
         self.log_scroll = 0;
+        self.log_top = false;
+    }
+
+    /// Replaces the log by `lines` and its title by `title` (a status table
+    /// redrawn on each change); the log is then shown from its first line.
+    pub fn replace_log(&mut self, title: impl Into<String>, lines: Vec<Line<'static>>) {
+        self.log_title = title.into();
+        self.log = lines;
+        self.log_top = true;
     }
 
     /// Appends a progress line (shown while running and when done).
@@ -448,13 +461,18 @@ impl<S: Screen> App<S> {
     }
 
     fn done_key(&mut self, key: KeyEvent) -> (Mode, Effect) {
+        // `log_scroll` counts from the end of a scrolling log, from the
+        // start of a status table.
+        let back = |scroll: usize| scroll.saturating_sub(1);
+        let forth = |scroll: usize| (scroll + 1).min(self.log.len().saturating_sub(1));
+        let (up, down): (&dyn Fn(usize) -> usize, &dyn Fn(usize) -> usize) = if self.log_top {
+            (&back, &forth)
+        } else {
+            (&forth, &back)
+        };
         match self.keymap.nav(&key) {
-            Some(Nav::Up) => {
-                self.log_scroll = (self.log_scroll + 1).min(self.log.len().saturating_sub(1));
-            }
-            Some(Nav::Down) => {
-                self.log_scroll = self.log_scroll.saturating_sub(1);
-            }
+            Some(Nav::Up) => self.log_scroll = up(self.log_scroll),
+            Some(Nav::Down) => self.log_scroll = down(self.log_scroll),
             _ => return (Mode::Done, Effect::Quit),
         }
         (Mode::Done, Effect::Continue)
@@ -554,10 +572,13 @@ impl<S: Screen> App<S> {
             self.theme.header(),
         ));
         let inner_height = usize::from(block.inner(area).height);
-        let start = self
-            .log
-            .len()
-            .saturating_sub(inner_height + self.log_scroll);
+        let start = if self.log_top {
+            self.log_scroll.min(self.log.len().saturating_sub(1))
+        } else {
+            self.log
+                .len()
+                .saturating_sub(inner_height + self.log_scroll)
+        };
         let lines = self.theme.lines(&self.log[start..]);
         Paragraph::new(lines).block(block).render(area, buf);
     }

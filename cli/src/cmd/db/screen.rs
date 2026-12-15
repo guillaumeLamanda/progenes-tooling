@@ -264,6 +264,18 @@ pub fn event_lines(event: &NeonEvent) -> Vec<Line<'static>> {
             );
             lines
         }
+        NeonEvent::Retrying {
+            attempt,
+            max,
+            delay,
+            ..
+        } => vec![Line::styled(
+            format!(
+                "  ↻ Neon project locked: attempt {attempt}/{max} in {}s",
+                delay.as_secs()
+            ),
+            Style::new().add_modifier(Modifier::DIM),
+        )],
     }
 }
 

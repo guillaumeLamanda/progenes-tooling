@@ -72,6 +72,12 @@ Les tâches mise restent (mêmes noms, mêmes alias) et deviennent des relais ve
   locale, un worktree ou une PR ouverte (ou des liens invérifiables sur une branche non archivée : PR inconnue, git
   illisible). Juste avant la première suppression, la liste Neon est relue : une branche dont l'ID a disparu ou devenue
   par défaut/protégée est refusée (les autres continuent) ; liste illisible → tout est refusé.
+- Parallélisme (phase 6b) : seuls la re-vérification et `git worktree remove` tournent en parallèle (`--jobs`, défaut 4).
+  Les suppressions de branche locale (`packed-refs.lock`) et de branche Neon (une opération à la fois par projet) passent
+  **une par une** dans une file unique ; elles ne commencent qu'après le retrait réussi du worktree de leur item, et une
+  branche partagée attend le retrait de tous les worktrees qui l'utilisent. Le worktree courant est retiré seul, en dernier.
+  Une suppression Neon refusée parce que le projet est verrouillé (stderr contenant `423` ou `locked`) est retentée
+  après 1, 2, 4 puis 8 s (5 tentatives), dans `worktree cleanup` comme dans `db cleanup`.
 
 ## Architecture
 
@@ -160,6 +166,12 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
 - [x] **Phase 6 — `db cleanup` complet**
   - Même squelette, colonnes croisées, raccourcis orphelines/archivées, suppression par ID.
   - Critère : tests avec `FakeRunner` (parité avec `tests/db-cleanup.sh`) ; essai manuel en `--dry-run`.
+
+- [x] **Phase 6b — retrait parallèle des worktrees** (demande de l'utilisateur, 2026-12-15)
+  - `worktree cleanup --jobs N` (défaut 4, min 1 ; 1 = ordre séquentiel d'avant) : re-vérification + `git worktree remove`
+    en parallèle (threads `std::thread::scope`), suppressions branche/Neon sérialisées, worktree courant seul et en dernier.
+  - Reprise Neon sur verrou (423/`locked`, 1-2-4-8 s) partagée avec `db cleanup`. Exécution affichée en tableau d'état
+    (une ligne par worktree) au lieu du journal défilant ; rapport final imprimé dans l'ordre du plan.
 
 - [ ] **Phase 7 — `db sync/status/list/delete/reset`**
   - `envfile.rs` : remplace `KEY=...` en place ou ajoute, garde commentaires et ordre, écriture atomique (tempfile + rename) ; crée depuis `.env` si absent.
@@ -502,3 +514,50 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - Points ouverts pour la phase 7 : `db delete`/`db reset` peuvent réutiliser `Neon::delete_by_id` et la règle de refus
     (`is_deletable`) ; `cmd::interactive` n'est utile qu'aux commandes TUI. Essai manuel en `--dry-run` sur un vrai
     projet Neon (critère du plan) à faire par l'utilisateur.
+- 2026-12-15 — Phase 6b terminée (retrait parallèle des worktrees, demande de l'utilisateur). `src/execute.rs` devient
+  `src/execute/{mod,parallel,neon_retry}.rs` ; `src/cmd/worktree/status.rs` (tableau d'état) ; `tests/parallel.rs`
+  (6 tests, dépôts réels + coureur sonde) ; 2 snapshots (`snapshot_status_table_{running,done}_80`), 2 snapshots de revue
+  mis à jour (ligne `--jobs`). Aucune dépendance ajoutée. 185 tests unitaires, 45 d'intégration.
+  - API : `execute_with(plan, git, neon, project, ExecOptions { jobs, sleep }, &mut dyn Progress) -> Report` ;
+    `trait Progress { event(Event); idle() (≈ toutes les 100 ms sans nouvelle, pour redessiner et sonder les signaux);
+    stop() -> bool }`, toujours appelé sur le thread appelant. `execute`/`execute_until` inchangés (= `jobs` 1).
+    `Event::Retrying { id, action, attempt, max, delay, error }` ; `DEFAULT_JOBS = 4` ;
+    `execute::neon_retry::{delete_neon_branch, RETRY_DELAYS, MAX_ATTEMPTS, NeonRetry, Sleeper}` ;
+    `sys::neon::is_locked_error` (stderr du `CommandError` seulement, jamais le contexte : un ID peut contenir `423`).
+    `db::plan::execute` prend un `sleep` et émet `NeonEvent::Retrying`.
+  - Conception : le thread appelant coordonne. Il lance un thread (portée `thread::scope`) par retrait, au plus `jobs` à la
+    fois, **dans l'ordre du plan** ; chaque thread fait re-vérification + `worktree remove` et renvoie ses `Event` et son
+    résultat par un seul canal `mpsc`. Les suites (branche, Neon) d'un item partent dans une **voie unique** (un thread à la
+    fois) dès que son worktree est retiré, sauf si un autre worktree du plan sur la même branche n'est pas encore retiré
+    (règle de la phase 3 : les suppressions vont au dernier item de la branche). Le worktree courant ne part que quand plus
+    rien ne tourne. `stop` est lu par le coordinateur après chaque message et à chaque tic : plus rien ne démarre (ni retrait
+    ni suites d'un item non commencé), les items commencés vont jusqu'au bout, suites comprises ; les autres comptent dans
+    `not_run`. `Report.details` est rangé dans l'ordre du plan. Un thread qui panique envoie `Lost` en se détruisant :
+    l'item est refusé (« internal error ») et le coordinateur n'attend jamais indéfiniment.
+  - Garanties testées sans minuterie fragile : barrière de 3 sur `git worktree remove` (6 worktrees, `--jobs 3` ; un
+    exécuteur séquentiel expire au bout de 10 s et le test échoue), compteur d'appels `git branch -d/-D`/`neon branches
+    delete` simultanés (max = 1), courant démarré après la fin de tous les autres (événements et journal du coureur),
+    branche partagée supprimée une fois après les deux retraits (le premier retrait est ralenti pour provoquer l'attente ;
+    test vérifié en désactivant l'attente : il échoue), reprise Neon (2 échecs 423 puis succès ; 5 échecs → item en échec),
+    arrêt après le premier retrait avec `--jobs 2` → 2 items complets, 2 `not_run`. `db cleanup` : même reprise, test unitaire.
+  - UI : `LogUpdate { Append, Replace { title, lines } }` remplace le couple (lignes, statut) d'`Emit` ; `Replace`
+    redessine le tableau (et remet la ligne « Interrupted… » si un signal est vu). `App::replace_log` (petit ajout
+    générique : journal affiché depuis le haut, défilement Done dans le bon sens). `finish_run` prend `report:
+    Option<&[Line]>` : imprimé sur stdout à la place du journal (`worktree cleanup` : `report_lines(plan, report)`, ordre
+    du plan, items non lancés listés « not run (interrupted) »). Tableau : `BRANCH  STATE  PATH`, titre
+    `Removing N worktrees · k/N done · j running`, états `pending` (atténué), `removing`/`removed`/`deleting branch`/
+    `deleting Neon`/`retrying Neon (n/5)` (jaune), `done` (vert), `failed: <raison>`/`refused: <raison>` (rouge, la raison
+    prend la place du chemin ; raison = stderr après « failed with exit code N: », sinon 1ʳᵉ ligne), `not run` (atténué).
+    Chemins relatifs au checkout principal. `db cleanup` garde son journal (une ligne `↻` par reprise, statut « Neon
+    project locked: retrying … »).
+  - Revue et `--dry-run` : ligne « Up to 4 removals in parallel (--jobs 4); local branch and Neon deletions run one at a
+    time. » (ou « One removal at a time (--jobs 1). ») après les avertissements. `WorktreeScreen::with_jobs`.
+  - Décisions locales : `--jobs 1` reprend **exactement** l'ancienne boucle (item complet, puis le suivant), sans threads ;
+    au-delà, un thread par item plutôt qu'un pool (le coordinateur distribue, ce qui rend l'arrêt déterministe : rien ne
+    part entre un événement et la lecture de `stop`). `CleanupArgs { output: ListOrDryRun (aplati), jobs }` dans
+    `cmd/worktree/mod.rs` ; `--jobs` est accepté et ignoré avec `--list`/`--json`. Un item partageant sa branche avec un
+    worktree dont le retrait a échoué tente quand même `git branch -d/-D` (git refuse, échec rapporté), comme en séquentiel.
+    Le test d'intégration de signal passe `--jobs 1` (sondage compté : le premier dessin du tableau sonde aussi).
+  - Points ouverts : pas mesuré sur un vrai dépôt si plusieurs `git worktree remove` simultanés se gênent (aucun verrou
+    partagé connu, mais `.git/worktrees/` est commun) ; le code d'erreur Neon exact d'un projet verrouillé n'a pas été
+    observé (correspondance volontairement large `423`/`locked`). Essai manuel du TUI non fait.

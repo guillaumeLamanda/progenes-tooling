@@ -1,0 +1,18 @@
+---
+source: src/cmd/worktree/screen_tests.rs
+expression: "draw(&mut app, 80, 14).backend()"
+---
+"worktree cleanup · phoenix  9/9 rows · 0 selected                               "
+"┌ Removing 6 worktrees · 2/6 done · 3 running ─────────────────────────────────┐"
+"│BRANCH                            STATE                PATH                   │"
+"│chore/deps                        deleting branch      .worktrees/deps        │"
+"│feature/an-extremely-long-branc…  removing             .worktrees/long        │"
+"│locked                            refused: HEAD changed (aaaaaaa → bbbbbbb)   │"
+"│gone                              done                 .worktrees/gone        │"
+"│fix/squash                        retrying Neon (2/5)  .worktrees/squash      │"
+"│feat/current-work                 pending              .worktrees/current     │"
+"│                                                                              │"
+"│                                                                              │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                "
+"running…                                                                        "

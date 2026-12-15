@@ -134,6 +134,31 @@ mod tests {
     }
 
     #[test]
+    fn worktree_cleanup_jobs_defaults_to_4_and_must_be_positive() {
+        let jobs = |argv: &[&str]| match Cli::try_parse_from(argv).map(|c| c.command) {
+            Ok(Command::Worktree(worktree::WorktreeCommand::Cleanup(args))) => Ok(args.jobs),
+            Ok(other) => panic!("{other:?}"),
+            Err(e) => Err(e.kind()),
+        };
+        assert_eq!(jobs(&["progenes", "worktree", "cleanup"]), Ok(4));
+        assert_eq!(
+            jobs(&[
+                "progenes",
+                "worktree",
+                "cleanup",
+                "--dry-run",
+                "--jobs",
+                "1"
+            ]),
+            Ok(1)
+        );
+        assert_eq!(
+            jobs(&["progenes", "worktree", "cleanup", "--jobs", "0"]),
+            Err(clap::error::ErrorKind::ValueValidation)
+        );
+    }
+
+    #[test]
     fn parses_db_list_json() {
         let cli = Cli::try_parse_from(["progenes", "db", "list", "--json"]).unwrap();
         assert!(matches!(

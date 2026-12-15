@@ -12,7 +12,7 @@ use anyhow::{Context as _, bail};
 use super::plan::{NeonEvent, execute};
 use super::screen::{DbScreen, event_lines, plan_text, summary};
 use crate::cmd::interactive::{
-    BrowseEnd, browse, finish_run, new_app, run_with_progress, theme_from_env,
+    BrowseEnd, LogUpdate, browse, finish_run, new_app, run_with_progress, theme_from_env,
 };
 use crate::cmd::{Context, ListOrDryRun, Status};
 use crate::model::neon_branch::{NeonInventory, scan_neon_branches};
@@ -114,14 +114,23 @@ fn interactive(
                 &plan,
                 &neon,
                 project,
+                &std::thread::sleep,
                 &mut |event| {
                     let status = match &event {
                         NeonEvent::Started { branch_id, .. } => {
                             Some(format!("Running: neon branches delete {branch_id}"))
                         }
+                        NeonEvent::Retrying {
+                            branch_id,
+                            attempt,
+                            max,
+                            ..
+                        } => Some(format!(
+                            "Neon project locked: retrying neon branches delete {branch_id} ({attempt}/{max})"
+                        )),
                         _ => None,
                     };
-                    emit(event_lines(&event), status);
+                    emit(LogUpdate::Append(event_lines(&event)), status);
                 },
                 stop,
             )
@@ -133,6 +142,7 @@ fn interactive(
         &summary(&report),
         interrupted,
         report.failed > 0,
+        None,
         ctx.out,
     )
 }
