@@ -1,0 +1,141 @@
+name: Release
+
+# Builds the `progenes` binary (cli/) on a `v*` tag and publishes it as a GitHub
+# release. Projects install it with mise's github backend: the relays in
+# mise-tasks/ pin `github:guillaumeLamanda/progenes-tooling` to the same version.
+#
+# Assets: `progenes-tooling-<tag>-<rust target>.tar.gz`, each holding only the
+# `progenes` executable at its root, plus `checksums.txt` (sha256sum format).
+# mise picks the asset whose name carries the host OS (darwin/linux) and
+# architecture (aarch64/x86_64), and checks it against checksums.txt.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag, cli/Cargo.toml and the relays agree
+        run: scripts/check-version "$GITHUB_REF_NAME"
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: check
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # Native runners. x86_64 macOS is cross-compiled on Apple silicon (the
+          # Xcode SDK links both architectures), so it does not depend on the
+          # Intel runners being retired; it cannot run there, hence no smoke test.
+          - target: aarch64-apple-darwin
+            os: macos-15
+            smoke: true
+          - target: x86_64-apple-darwin
+            os: macos-15
+            smoke: false
+          # musl: static binaries that run on any Linux, whatever its glibc.
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-24.04
+            smoke: true
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+            smoke: true
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install mise and Rust
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.7
+          install_args: rust
+
+      - name: Install musl tools
+        if: contains(matrix.target, 'musl')
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends musl-tools
+
+      - name: Add the Rust target
+        run: mise exec -- rustup target add "$TARGET"
+
+      # No build cache: a release is built from scratch.
+      - name: Build
+        run: mise exec -- cargo build --manifest-path cli/Cargo.toml --release --locked --target "$TARGET"
+
+      - name: Check the binary version
+        if: matrix.smoke
+        run: |
+          actual=$("cli/target/$TARGET/release/progenes" --version)
+          expected="progenes ${GITHUB_REF_NAME#v}"
+          if [ "$actual" != "$expected" ]; then
+            printf 'Expected "%s", got "%s"\n' "$expected" "$actual" >&2
+            exit 1
+          fi
+
+      - name: Package
+        run: |
+          mkdir dist
+          tar -czf "dist/progenes-tooling-$GITHUB_REF_NAME-$TARGET.tar.gz" -C "cli/target/$TARGET/release" progenes
+
+      - name: Upload archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: progenes-${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: progenes-*
+          path: dist
+          merge-multiple: true
+
+      - name: Write checksums
+        working-directory: dist
+        run: |
+          count=$(find . -maxdepth 1 -name '*.tar.gz' | wc -l)
+          if [ "$count" -ne 4 ]; then
+            echo "Expected 4 archives, found $count" >&2
+            exit 1
+          fi
+          sha256sum -- *.tar.gz > checksums.txt
+          cat checksums.txt
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

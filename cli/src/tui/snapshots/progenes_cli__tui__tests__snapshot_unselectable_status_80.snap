@@ -1,0 +1,15 @@
+---
+source: src/tui/tests.rs
+assertion_line: 539
+expression: "draw(&mut app, 80, 10).backend()"
+---
+"worktree cleanup  5/5 rows · 0 selected                                         "
+"     BRANCH                    FILES        PR  RISK            LAST COMMIT     "
+" ·   main                      clean      none  primary         2026-12-14 Merg…"
+"[ ]  feature/an-extremely-lo…  dirty (3)  #128  unmerged,dirty  2026-12-10 WIP:…"
+"[ ]  fix/日本語-ブランチ       clean        #7  safe            2026-11-02 修正 " Hidden by multi-width symbols: [(10, " "), (12, " "), (14, " "), (17, " "), (19, " "), (21, " "), (23, " "), (76, " "), (78, " ")]
+"[ ]  chore/deps                clean      #130  safe            2026-12-01 chor…"
+"[ ]  feature/login             clean         ?  unmerged        2026-12-12 feat…"
+"                                                                                "
+"main: primary checkout, cannot be removed                                       "
+"Space select  a all  / filter  o options  Enter review  ? help  q quit  j k move"

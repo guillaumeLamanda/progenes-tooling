@@ -1,0 +1,27 @@
+---
+source: src/cmd/worktree/screen_tests.rs
+assertion_line: 543
+expression: "draw(&mut browsing(), 160, 22).backend()"
+---
+"worktree cleanup · phoenix  9/9 rows · 2 selected                                                                                                               "
+"     BRANCH                 FILES       AHEAD/…    PR  STATE    RISK             NEON   LAST COMMIT┌ Details ──────────────────────────────────────────────────┐"
+" ·   main                   clean         +0/-0  none  none     blocked          none   2026-12-15…│feature/an-extremely-long-branch-name-that-keeps-going-on-o│"
+"[ ]  feat/current-work      clean         +0/-0  none  none     unmerged,curre…  ready  2026-12-14…│k                                                          │"
+"[x]  chore/deps             clean         +0/-0  #130  merged   safe             ready  2026-12-13…│path:     /Users/dev/progenes/phoenix/.worktrees/long      │"
+"[ ]  feature/an-extremely…  dirty (12)    +3/-1  #128  open     unmerged,dirty   ready  2026-12-12…│HEAD:     ddddddd                                          │"
+"[x]  locked                 clean             -  none  none     unmerged,locked  none   2026-12-11…│files:    12 changed                                       │"
+"[ ]  gone                   missing           -   #99  merged   prunable         ready  2026-12-10…│  ?? src/file_00.ts                                        │"
+"[ ]  (detached)             clean             -     ?  unknown  unmerged         -      2026-12-09…│   M src/file_01.ts                                        │"
+"[ ]  fix/squash             clean         +0/-0   #77  merged*  unmerged         ready  2026-12-08…│   M src/file_02.ts                                        │"
+"[ ]  master                 clean         +0/-0  none  none     unmerged,defau…  none   2026-12-07…│  ?? src/file_03.ts                                        │"
+"                                                                                                   │   M src/file_04.ts                                        │"
+"                                                                                                   │   M src/file_05.ts                                        │"
+"                                                                                                   │  ?? src/file_06.ts                                        │"
+"                                                                                                   │   M src/file_07.ts                                        │"
+"                                                                                                   │   M src/file_08.ts                                        │"
+"                                                                                                   │  ?? src/file_09.ts                                        │"
+"                                                                                                   │  …and 2 more                                              │"
+"                                                                                                   │upstream: 3 ahead, 1 behind                                │"
+"                                                                                                   └───────────────────────────────────────────────────────────┘"
+"                                                                                                                                                                "
+"Space select  a all  / filter  o options  Enter review  ? help  q quit  j k move  n none                                                                        "

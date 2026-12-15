@@ -1,0 +1,21 @@
+---
+source: src/cmd/worktree/screen_tests.rs
+assertion_line: 636
+expression: "draw(&mut app, 80, 16).backend()"
+---
+"worktree cleanup · phoenix  9/9 rows · 2 selected                               "
+"┌ 1 removed, 1 failed · local branches deleted: 1 · Neon branches deleted: 1 ──┐"
+"│▸ /Users/dev/progenes/phoenix/.worktrees/deps                                 │"
+"│  ✓ git worktree remove /Users/dev/progenes/phoenix/.worktrees/deps           │"
+"│  ✓ git branch -d chore/deps                                                  │"
+"│  ✓ neon branches delete br-chore-deps (preview/chore/deps)                   │"
+"│▸ /Users/dev/progenes/phoenix/.worktrees/locked                               │"
+"│  ✗ git worktree remove --force --force /Users/dev/progenes/phoenix/.worktrees│"
+"│      fatal: cannot remove a locked working tree                              │"
+"│  - git branch -d locked: not run: the worktree was not removed               │"
+"│                                                                              │"
+"│1 removed, 1 failed · local branches deleted: 1 · Neon branches deleted: 1    │"
+"│                                                                              │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                "
+"any key exit  ↑↓ j k scroll                                                     "

@@ -1,0 +1,18 @@
+---
+source: src/cmd/worktree/screen_tests.rs
+expression: "draw(&mut app, 80, 14).backend()"
+---
+"worktree cleanup · phoenix  9/9 rows · 0 selected                               "
+"┌ 3 removed, 2 failed · local branches deleted: 2 · Neon branches deleted: 1 · ┐"
+"│BRANCH                            STATE                PATH                   │"
+"│chore/deps                        done                 .worktrees/deps        │"
+"│feature/an-extremely-long-branc…  failed: fatal: '/Users/dev/progenes/phoenix/│"
+"│locked                            refused: HEAD changed (aaaaaaa → bbbbbbb)   │"
+"│gone                              done                 .worktrees/gone        │"
+"│fix/squash                        done                 .worktrees/squash      │"
+"│feat/current-work                 not run              .worktrees/current     │"
+"│                                                                              │"
+"│3 removed, 2 failed · local branches deleted: 2 · Neon branches deleted: 1 · 1│"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                "
+"any key exit  ↑↓ j k scroll                                                     "

@@ -1,0 +1,24 @@
+---
+source: src/tui/tests.rs
+expression: "draw(&mut app, 80, 20).backend()"
+---
+"worktree cleanup  5/5 rows · 2 selected                                         "
+"     BRANCH                    FILES        PR  RISK            LAST COMMIT     "
+" ·   main                      clean      none  primary         2026-12-14 Merg…"
+"[ ]  feature/an-extremely-lo…  dirty (3)  #128  unmerged,dirty  2026-12-10 WIP:…"
+"[x]  fix/日本語-ブランチ       clean        #7  safe            2026-11-02 修正 " Hidden by multi-width symbols: [(10, " "), (12, " "), (14, " "), (17, " "), (19, " "), (21, " "), (23, " "), (76, " "), (78, " ")]
+"[x] ┌ Remove 2 worktree(s) ───────────────────────────────────────────────┐chor…"
+"[ ] │• fix/日本語-ブランチ  [safe]                                        │feat…" Hidden by multi-width symbols: [(12, " "), (14, " "), (16, " "), (19, " "), (21, " "), (23, " "), (25, " ")]
+"    │    git worktree remove /Users/dev/progenes/phoenix/.worktrees/jp    │     "
+"    │• chore/deps  [safe]                                                 │     "
+"    │    git worktree remove /Users/dev/progenes/phoenix/.worktrees/deps  │     "
+"    │                                                                     │     "
+"┌ De│Proceed? [y/N]                                                       │────┐"
+"│fix│y confirm · any other key cancels · ↑↓ scroll                        │    │"
+"│pat└─────────────────────────────────────────────────────────────────────┘    │"
+"│risk: safe                                                                    │"
+"│delete local branch: true                                                     │"
+"│                                                                              │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                "
+"y confirm  other cancel  ↑↓ scroll                                              "

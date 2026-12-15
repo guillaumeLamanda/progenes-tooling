@@ -1,16 +1,9 @@
 #!/usr/bin/env bash
 #MISE description="Delete and recreate current branch's database"
+#MISE raw_args=true
+#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.0"}
+# Relay to `progenes db reset` (cli/ in progenes-tooling). Help: mise run db:reset --help
 set -euo pipefail
-# shellcheck source=mise-tasks/db/_neon.sh
-source "${BASH_SOURCE[0]%/*}/_neon.sh"
-require_neon_project
-
-NEON_BRANCH=$(neon_branch_name "$(git branch --show-current)")
-
-# db:delete fails on a missing branch; a reset should still create it
-if neon_branch_exists "$NEON_BRANCH"; then
-	mise run db:delete
-else
-	echo "ℹ️  No Neon branch $NEON_BRANCH yet, nothing to delete"
-fi
-mise run db:sync
+# shellcheck source=mise-tasks/_progenes.sh
+source "${BASH_SOURCE[0]%/*}/../_progenes.sh"
+relay db reset "$@"

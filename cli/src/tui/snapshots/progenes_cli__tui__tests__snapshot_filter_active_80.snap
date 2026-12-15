@@ -1,0 +1,20 @@
+---
+source: src/tui/tests.rs
+expression: "draw(&mut app, 80, 16).backend()"
+---
+"worktree cleanup  2/5 rows · 1 selected (1 hidden by the filter)                "
+"     BRANCH                    FILES        PR  RISK            LAST COMMIT     "
+"[ ]  feature/an-extremely-lo…  dirty (3)  #128  unmerged,dirty  2026-12-10 WIP:…"
+"[ ]  feature/login             clean         ?  unmerged        2026-12-12 feat…"
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"┌ Details ─────────────────────────────────────────────────────────────────────┐"
+"│feature/an-extremely-long-branch-name-that-keeps-going-on-ok                  │"
+"│path: /Users/dev/progenes/phoenix/.worktrees/long                             │"
+"│risk: unmerged,dirty                                                          │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+"/feat▏                                                                          "
+"type filter  ↑↓ move  Enter/Esc done  Ctrl-U clear                              "

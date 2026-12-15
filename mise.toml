@@ -5,19 +5,25 @@ task.source_freshness_hash_contents = true
 
 [tools]
 actionlint = "1.7.12"
-fzf = "0.75.0"
 gh = "2.107.0"
 jq = "1.8.2"
+rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy,rust-analyzer" }
 shellcheck = "0.12.0"
 
 [task_config]
 includes = ["mise-tasks"]
 
 [tasks."lint:shell"]
-description = "Check shared Bash tasks and test scripts with ShellCheck"
-sources = ["mise.toml", "mise-tasks/**/*", "tests/**/*", ".shellcheckrc"]
+description = "Check shared Bash tasks and repository scripts with ShellCheck"
+sources = ["mise.toml", "mise-tasks/**/*", "scripts/**/*", ".shellcheckrc"]
 outputs = { auto = true }
-run = "find mise-tasks tests -type f -exec shellcheck --severity=info {} +"
+run = "find mise-tasks scripts -type f -exec shellcheck --severity=info {} +"
+
+[tasks."lint:version"]
+description = "Check that the mise-tasks relays pin the progenes version of cli/Cargo.toml"
+sources = ["mise.toml", "cli/Cargo.toml", "mise-tasks/**/*", "scripts/check-version"]
+outputs = { auto = true }
+run = "scripts/check-version"
 
 [tasks."lint:actions"]
 description = "Validate GitHub Actions workflows with actionlint"
@@ -31,20 +37,28 @@ sources = ["mise.toml", "default.json", "payload.json", "renovate.json", "biome/
 outputs = { auto = true }
 run = "jq empty default.json payload.json renovate.json biome/package.json"
 
+[tasks."lint:rust"]
+description = "Check formatting and Clippy lints of the progenes CLI"
+sources = ["mise.toml", "cli/Cargo.toml", "cli/Cargo.lock", "cli/src/**/*", "cli/tests/**/*"]
+outputs = { auto = true }
+run = [
+  "cargo fmt --manifest-path cli/Cargo.toml --check",
+  "cargo clippy --manifest-path cli/Cargo.toml --all-targets -- -D warnings",
+]
+
 [tasks.lint]
 description = "Run all repository linters"
 depends = ["lint:*"]
 
-[tasks.test]
-description = "Run worktree, Neon and ceiling regression tests against mocked CLIs"
-sources = ["mise.toml", "mise-tasks/worktree/*", "mise-tasks/db/cleanup", "mise-tasks/db/_neon.sh", "tests/**/*"]
+[tasks."test:rust"]
+description = "Run the progenes CLI test suite"
+sources = ["mise.toml", "cli/Cargo.toml", "cli/Cargo.lock", "cli/src/**/*", "cli/tests/**/*"]
 outputs = { auto = true }
-run = [
-  "/bin/bash tests/worktree-cleanup.sh",
-  "/bin/bash tests/db-cleanup.sh",
-  "/bin/bash tests/neon-lib.sh",
-  "/bin/bash tests/worktree-ceiling.sh",
-]
+run = "cargo test --manifest-path cli/Cargo.toml"
+
+[tasks.test]
+description = "Run all test suites"
+depends = ["test:*"]
 
 [tasks.ci]
 description = "Run the same lint and regression checks as GitHub Actions"

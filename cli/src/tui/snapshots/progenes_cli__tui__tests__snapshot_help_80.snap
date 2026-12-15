@@ -1,0 +1,29 @@
+---
+source: src/tui/tests.rs
+assertion_line: 588
+expression: "draw(&mut app, 80, 24).backend()"
+---
+"worktree cleanup  5/5 rows · 0 selected                                         "
+"     BRANCH                    FILES        PR  RISK            LAST COMMIT     "
+" ·   main                      clean      none  primary         2026-12-14 Merg…"
+"[ ]  feature/a┌ Keys ────────────────────────────────────────────┐26-12-10 WIP:…"
+"[ ]  fix/日本語↑↓ j k     move                                   │26-11-02 修正 " Hidden by multi-width symbols: [(10, " "), (12, " "), (14, " "), (76, " "), (78, " ")]
+"[ ]  chore/dep│PgUp PgDn  page                                   │26-12-01 chor…"
+"[ ]  feature/l│g G        first / last row                       │26-12-12 feat…"
+"              │Space Tab  select / unselect row                  │              "
+"              │a          select all visible rows                │              "
+"              │n          clear the selection                    │              "
+"              │/          filter (Esc leaves, Esc again clears)  │              "
+"              │o          options of the row                     │              "
+"              │d          show / hide details                    │              "
+"              │J K        scroll details                         │              "
+"┌ Details ────│Enter      review and confirm                     │─────────────┐"
+"│main         │?          help                                   │             │"
+"│path: /Users/│q Esc      quit (Ctrl-C always quits)             │             │"
+"│risk: primary│u          unmerged                               │             │"
+"│delete local │                                                  │             │"
+"│             │Layout: qwerty (PROGENES_KEYMAP=bepo overrides)   │             │"
+"│             └──────────────────────────────────────────────────┘             │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                "
+"any key close                                                                   "
