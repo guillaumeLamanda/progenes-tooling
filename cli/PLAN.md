@@ -678,5 +678,8 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - `setup` et `neon-cleanup.yml` inchangés. Tests de parité ajoutés (verrou tardif, chemin avec espaces/tabulations/retours).
   - README : tâches, installation, risques/confirmations, « Usage by agents » → `cli/AGENTS.md`, migration v3.0.0.
   - Points ouverts : tag `v3.0.0` + release ; essai dans phoenix (critère) ; x86_64 macOS jamais exécuté ; premier lancement
-    d'une tâche = accès GitHub (limite de taux sans token) ; pas d'attestations de build ; `db sync` sur une branche par
-    défaut ≠ `main` tire Vercel (à valider par l'utilisateur).
+    d'une tâche = accès GitHub (limite de taux sans token) ; pas d'attestations de build.
+- 2026-12-15 — Décision de l'utilisateur : `db sync`/`db status` ne passent par Vercel que sur la branche nommée `main`
+  (parité bash) ; `delete`/`reset` refusent toujours sur `main` et la branche par défaut. `CurrentBranch { name, is_default }`,
+  `uses_vercel_env()` / `refuses_db_changes()` (commit `fix(cli): pull Vercel env on main only`). Choix 7b gardés :
+  `--confirm` accepté sur un plan `y`, sélection invalide en code 2, version épinglée dans les 8 relais.
