@@ -79,8 +79,8 @@ jobs:
 
       - name: Check the architectures
         run: |
-          lipo -verify_arch arm64 "cli/target/$NATIVE/release/progenes"
-          lipo -verify_arch x86_64 "cli/target/$CROSS/release/progenes"
+          lipo "cli/target/$NATIVE/release/progenes" -verify_arch arm64
+          lipo "cli/target/$CROSS/release/progenes" -verify_arch x86_64
 
       - name: Package
         run: |

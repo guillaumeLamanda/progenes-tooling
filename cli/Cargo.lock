@@ -1241,7 +1241,7 @@ dependencies = [
 
 [[package]]
 name = "progenes-cli"
-version = "3.0.1"
+version = "3.0.2"
 dependencies = [
  "anyhow",
  "clap",

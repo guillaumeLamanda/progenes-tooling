@@ -1,7 +1,7 @@
 # progenes-tooling
 
 Tooling shared by progenes projects (phoenix, cybelle, croisement-kiwi-france).
-Projects pin a release tag (`v3.0.1`); Renovate bumps it.
+Projects pin a release tag (`v3.0.2`); Renovate bumps it.
 
 ## Renovate presets
 
@@ -23,7 +23,7 @@ experimental = true # required for git:: task includes
 [task_config]
 includes = [
   "mise-tasks", # only if the project has its own mise-tasks/ directory
-  "git::https://github.com/guillaumeLamanda/progenes-tooling.git//mise-tasks?ref=v3.0.1",
+  "git::https://github.com/guillaumeLamanda/progenes-tooling.git//mise-tasks?ref=v3.0.2",
 ]
 
 [env]
@@ -58,14 +58,14 @@ The tasks run `progenes`, a Rust binary built from [`cli/`](cli/) and published 
 (arm64, x86_64) and Linux (x86_64, arm64, static musl builds). Each relay declares it:
 
 ```sh
-#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.1"}
+#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.2"}
 ```
 
-so mise installs the binary of the same version as the task include (`?ref=v3.0.1`) the first
+so mise installs the binary of the same version as the task include (`?ref=v3.0.2`) the first
 time a task runs. Projects add nothing to `[tools]` for it. The archive holds only the
 `progenes` executable at its root, which mise puts on `PATH` as is: no `bin`, `bin_path` or
 `rename_exe` option is needed. To call `progenes` outside of mise tasks:
-`mise use -g github:guillaumeLamanda/progenes-tooling@3.0.1`. A relay run without the binary
+`mise use -g github:guillaumeLamanda/progenes-tooling@3.0.2`. A relay run without the binary
 on PATH exits 127 with a message (and a `progenes_not_found` JSON error under `--json`).
 
 **Install it ahead of time with `mise install --include-task-tools`** (what `setup` runs): git
@@ -174,9 +174,9 @@ mise run db:cleanup --orphans --yes --json
 Without a terminal and without `--select` (or `--orphans`/`--archived`), the cleanup tasks
 fail with exit code 2 instead of opening the TUI. mise prints its own lines on stderr only.
 
-### Migrating to v3.0.1
+### Migrating to v3.0.2
 
-- Bump the include to `?ref=v3.0.1` and set `min_version = "2026.8.7"` (see Required mise version).
+- Bump the include to `?ref=v3.0.2` and set `min_version = "2026.8.7"` (see Required mise version).
 - `db:delete`, `db:reset` and `worktree:cleanup` read the default branch the same way: GitHub's
   default branch (`gh repo view`), else `origin/HEAD`. When `origin/HEAD` names another branch,
   they warn on stderr; fix it with `git remote set-head origin --auto`. `db:sync`/`db:status`
@@ -185,6 +185,7 @@ fail with exit code 2 instead of opening the TUI. mise prints its own lines on s
   `{"miserc", "entries": [{"entry", "changed"}], "changed"}` instead of a single `"entry"`.
 - `setup` runs `mise install --include-task-tools`, so the binary is installed with the other tools.
 - Release: both macOS archives are built in one job (x86_64 cross-compiled on Apple silicon).
+- v3.0.1 was tagged but never released (failed build); use v3.0.2.
 
 ### Migrating to v3.0.0
 
@@ -206,9 +207,9 @@ fail with exit code 2 instead of opening the TUI. mise prints its own lines on s
 
 | | Usage |
 |---|---|
-| Delete Neon branch on PR close | `uses: guillaumeLamanda/progenes-tooling/.github/workflows/neon-cleanup.yml@v3.0.1` |
-| opencode on `/oc` comments | `uses: guillaumeLamanda/progenes-tooling/.github/workflows/opencode.yml@v3.0.1` |
-| pnpm + Node + install | `uses: guillaumeLamanda/progenes-tooling/actions/setup@v3.0.1` |
+| Delete Neon branch on PR close | `uses: guillaumeLamanda/progenes-tooling/.github/workflows/neon-cleanup.yml@v3.0.2` |
+| opencode on `/oc` comments | `uses: guillaumeLamanda/progenes-tooling/.github/workflows/opencode.yml@v3.0.2` |
+| pnpm + Node + install | `uses: guillaumeLamanda/progenes-tooling/actions/setup@v3.0.2` |
 
 Caller examples are at the top of each workflow file.
 

@@ -714,3 +714,6 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - Points ouverts : tag `v3.0.1` + release ; vérifier sur la vraie release que le job macOS produit les deux archives
     et que mise installe `progenes` sur `PATH` (relais et `--include-task-tools`) dans un projet consommateur ; essai de
     l'avertissement `origin/HEAD` sur un vrai dépôt.
+- 2026-12-15 — v3.0.2 : release v3.0.1 bloquée (`lipo -verify_arch <arch> <fichier>` : le fichier doit précéder
+  l'opération, `lipo <fichier> -verify_arch <arch>`). Tag `v3.0.1` laissé sans release (pas de tag déplacé : mise met
+  en cache les includes `git::` par ref). Version 3.0.2 (`Cargo.toml`, lock, 8 relais, README).
