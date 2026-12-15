@@ -107,7 +107,7 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - CI : ajouter `cli/**` à la clé de cache ; cache cargo (`Swatinem/rust-cache` épinglé par SHA).
   - Critère : `cargo run --manifest-path cli/Cargo.toml -- worktree cleanup --help` fonctionne ; CI verte.
 
-- [ ] **Phase 1 — Couche système : exec + git**
+- [x] **Phase 1 — Couche système : exec + git**
   - `Runner`, `RealRunner`, `FakeRunner` (réponses scriptées par argv, enregistre les appels).
   - `git` : parse `worktree list --porcelain -z` (chemins avec espaces/retours à la ligne), status porcelain v1 avec non suivis,
     ahead/behind, dernier commit, branche par défaut (`origin/HEAD`), `worktree remove [--force…]`, `prune`, `branch -d/-D`.
@@ -182,3 +182,30 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - CI : `Swatinem/rust-cache` v2.9.3 (`d1527c8…`, `workspaces: cli`) après mise-action. Clé du cache d'état des tâches :
     `cli/Cargo.*`, `cli/src/**`, `cli/tests/**` plutôt que `cli/**`, pour ne pas hacher `cli/target` restauré par rust-cache.
   - Points ouverts : pas de licence dans le dépôt (champ `license` omis) ; `rust-version = "1.100"` fixé, à garder aligné sur `mise.toml`.
+- 2026-12-15 — Phase 1 terminée. `src/sys/{mod,exec,git}.rs`, `tests/git.rs` (9 tests sur dépôts temporaires),
+  `tests/common/mod.rs` ; 19 tests unitaires. Dépendance dev `tempfile` 3.27.0 ; pas de `thiserror` (une seule erreur typée).
+  - API `sys::exec` : `Cmd` (builder `new/arg/args/current_dir/env/env_remove/stdin`, arguments en `OsString`, `Display` lossy),
+    `Output { status: Option<i32> (None = signal), stdout, stderr }` + `ok/failure/success/stdout_str/stderr_str/check`,
+    `CommandError` (commande, code, stderr ; récupérable par `downcast_ref`). `trait Runner: Send + Sync`, `run` n'échoue
+    que si le processus ne démarre pas. `RealRunner` : stdout/stderr capturés, stdin `/dev/null` sauf `Cmd::stdin`.
+  - `FakeRunner` est **public et toujours compilé** dans `sys::exec` (utilisable depuis `cli/tests/*` sans feature) :
+    `on` (argv exact, argv[0] = programme), `on_once` (consommée au premier appel, pour scripter une séquence),
+    `on_prefix`, `on_match(prédicat)`, `on_spawn_error` ; première règle correspondante gagne ; `calls`, `call_lines`,
+    `unexpected`, `assert_no_unexpected`. Un appel non prévu renvoie `Err` et est enregistré. `Mutex` intérieur.
+  - API `sys::git` : `Git<'a> { runner: &'a dyn Runner, repo: PathBuf }` (`&dyn` plutôt que générique : `App`, inventaire
+    et exécuteur restent non génériques ; injection de `FakeRunner` ou d'un wrapper). Lectures : `worktrees`,
+    `primary_worktree`, `at_primary`, `common_dir`, `toplevel` (Option), `status -> FileStatus { Clean, Dirty(Vec<ChangedFile>), Unreadable }`,
+    `ahead_behind` (Option), `last_commit(dir, rev) -> Option<CommitInfo>`, `default_branch`, `current_branch`,
+    `branch_exists`, `local_branches`, `is_merged(branch, into)`. Mutations : `worktree_remove(path, force_level 0..=2)`
+    (via `git -C <primary>`), `worktree_prune`, `branch_delete(name, force)`. Parseurs purs publics :
+    `parse_worktree_porcelain`, `parse_status_porcelain`.
+  - Écarts au brief : `ChangedFile` a aussi `orig_path` (source d'un renommage/copie, `-z` les sépare) ; `at_primary()`
+    ajouté car un `Git` lié au worktree supprimé ne peut plus rien lancer ensuite (`git -C <dossier disparu>`) :
+    l'exécuteur (phase 3/5) doit travailler avec `at_primary()`. `last_commit` prend `(dir, rev)`. Les révisions passées
+    par l'utilisateur sont précédées de `--end-of-options` (`log`, `merge-base`) ; `branch -d/-D -- <nom>`.
+  - Tests : `IsolatedRunner` (tests/common) ajoute `LC_ALL=C`, `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL=/dev/null`,
+    auteur/committer et retire `GIT_DIR`… à chaque `Cmd`, sans toucher l'environnement du processus. Racine temporaire
+    canonicalisée (macOS `/var` → `/private/var`) pour comparer aux chemins rendus par git.
+  - Points ouverts : l'ordre des worktrees liés est celui de git (nom du dossier admin), l'UI devra trier elle-même ;
+    les messages d'erreur git suivent la locale de l'utilisateur (pas de `LC_ALL=C` en production, on n'analyse jamais stderr) ;
+    `worktree_prune` est global (git n'a pas de prune ciblé), la phase 3 choisira entre lui et `worktree remove` pour `prunable`.

@@ -1,6 +1,7 @@
 //! `progenes`: worktree and Neon database tooling for Progenes projects.
 
 pub mod cmd;
+pub mod sys;
 
 pub use cmd::Cli;
 
