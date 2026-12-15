@@ -19,6 +19,10 @@ Examples for each command: `progenes <command> <subcommand> --help`.
 
   `message` is also printed on stderr as `error: …`. A command line that clap refuses gives
   `{"error": {"kind": "usage", "message": "..."}}` when `--json` is among the arguments.
+- **Through mise**: `mise run worktree:cleanup …` / `mise run db:<command> …` forward every
+  argument unchanged (`progenes worktree cleanup …`, `progenes db <command> …`), keep the exit
+  code, and print mise's own lines on stderr only. If the binary is missing the relay exits 127
+  (`kind: "progenes_not_found"` under `--json`).
 
 ## Exit codes
 
