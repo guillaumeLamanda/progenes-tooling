@@ -1,10 +1,10 @@
 //! `progenes worktree …`
 
+pub mod ceiling;
 pub mod cleanup;
 pub mod screen;
 pub mod status;
 
-use anyhow::bail;
 use clap::{Args, Subcommand};
 
 use super::{Context, ListOrDryRun, Status};
@@ -42,17 +42,17 @@ pub enum WorktreeCommand {
     /// Remove worktrees, with their local and Neon branches
     Cleanup(CleanupArgs),
     /// Stop worktrees under <main checkout>/.worktrees from loading the main checkout's mise config
-    Ceiling,
+    Ceiling(ceiling::CeilingArgs),
 }
 
 /// Runs a `worktree` subcommand.
 ///
 /// # Errors
 ///
-/// Returns the handler's error; unimplemented subcommands fail.
+/// Returns the handler's error.
 pub fn run(command: &WorktreeCommand, ctx: &mut Context<'_>) -> anyhow::Result<Status> {
     match command {
         WorktreeCommand::Cleanup(opts) => cleanup::run(opts, ctx),
-        WorktreeCommand::Ceiling => bail!("worktree ceiling: not implemented yet"),
+        WorktreeCommand::Ceiling(opts) => ceiling::run(opts, ctx),
     }
 }
