@@ -101,7 +101,7 @@ cli/
 
 Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` à partir de la phase 0).
 
-- [ ] **Phase 0 — Squelette et outillage**
+- [x] **Phase 0 — Squelette et outillage**
   - Créer `cli/` (lib + bin `progenes`), sous-commandes clap vides qui répondent `not implemented`.
   - `mise.toml` : outil `rust` épinglé ; tâches `lint:rust` (fmt + clippy) et `test:rust` (`cargo test --manifest-path cli/Cargo.toml`), `sources` incluant `cli/**`.
   - CI : ajouter `cli/**` à la clé de cache ; cache cargo (`Swatinem/rust-cache` épinglé par SHA).
@@ -169,3 +169,16 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
 <!-- Une entrée par session : date, phase, ce qui est fait, décisions locales, points ouverts. -->
 
 - 2026-12-15 — Plan rédigé, décisions D1–D6 validées. Rien d'implémenté.
+- 2026-12-15 — Phase 0 terminée. Crate `progenes-cli` (lib `progenes_cli` + bin `progenes`, édition 2024, `publish = false`),
+  `clap` 4.6.10 (derive) et `anyhow` 1.0.105, `Cargo.lock` commité ; `[profile.release]` : `lto`, `codegen-units = 1`, `strip` ;
+  `[lints]` : `clippy::pedantic` en warn, `unsafe_code` interdit. Toutes les sous-commandes répondent `<cmd>: not implemented yet` (code 1).
+  - Décisions locales : types clap dans `cmd/mod.rs` (`Cli`, `Command`, `ListFormat`, `ListOrDryRun`) et dans
+    `cmd/{worktree,db}/mod.rs` (`WorktreeCommand`, `DbCommand`), pas de `cli.rs` séparé. `--list`/`--json`/`--dry-run`
+    exclusifs via `#[group(multiple = false)]` ; `db list` n'a que `--json`. Handlers `run(&…) -> anyhow::Result<()>`.
+  - Outil : `rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy" }` dans `mise.toml`
+    (dernière stable visible par mise ; 2 versions plus récentes masquées par `minimum_release_age`).
+  - Tâches : `lint:rust` (fmt --check + clippy -D warnings) rejoint `lint` ; l'ancienne `test` devient `test:bash`,
+    `test:rust` ajoutée, `test` = groupe `test:*`, `ci` inchangée (`lint` + `test`).
+  - CI : `Swatinem/rust-cache` v2.9.3 (`d1527c8…`, `workspaces: cli`) après mise-action. Clé du cache d'état des tâches :
+    `cli/Cargo.*`, `cli/src/**`, `cli/tests/**` plutôt que `cli/**`, pour ne pas hacher `cli/target` restauré par rust-cache.
+  - Points ouverts : pas de licence dans le dépôt (champ `license` omis) ; `rust-version = "1.100"` fixé, à garder aligné sur `mise.toml`.

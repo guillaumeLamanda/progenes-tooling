@@ -8,6 +8,7 @@ actionlint = "1.7.12"
 fzf = "0.75.0"
 gh = "2.103.3"
 jq = "1.8.2"
+rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy" }
 shellcheck = "0.11.0"
 
 [task_config]
@@ -31,11 +32,20 @@ sources = ["mise.toml", "default.json", "payload.json", "renovate.json", "biome/
 outputs = { auto = true }
 run = "jq empty default.json payload.json renovate.json biome/package.json"
 
+[tasks."lint:rust"]
+description = "Check formatting and Clippy lints of the progenes CLI"
+sources = ["mise.toml", "cli/Cargo.toml", "cli/Cargo.lock", "cli/src/**/*", "cli/tests/**/*"]
+outputs = { auto = true }
+run = [
+  "cargo fmt --manifest-path cli/Cargo.toml --check",
+  "cargo clippy --manifest-path cli/Cargo.toml --all-targets -- -D warnings",
+]
+
 [tasks.lint]
 description = "Run all repository linters"
 depends = ["lint:*"]
 
-[tasks.test]
+[tasks."test:bash"]
 description = "Run worktree, Neon and ceiling regression tests against mocked CLIs"
 sources = ["mise.toml", "mise-tasks/worktree/*", "mise-tasks/db/cleanup", "mise-tasks/db/_neon.sh", "tests/**/*"]
 outputs = { auto = true }
@@ -45,6 +55,16 @@ run = [
   "/bin/bash tests/neon-lib.sh",
   "/bin/bash tests/worktree-ceiling.sh",
 ]
+
+[tasks."test:rust"]
+description = "Run the progenes CLI test suite"
+sources = ["mise.toml", "cli/Cargo.toml", "cli/Cargo.lock", "cli/src/**/*", "cli/tests/**/*"]
+outputs = { auto = true }
+run = "cargo test --manifest-path cli/Cargo.toml"
+
+[tasks.test]
+description = "Run all test suites"
+depends = ["test:*"]
 
 [tasks.ci]
 description = "Run the same lint and regression checks as GitHub Actions"
