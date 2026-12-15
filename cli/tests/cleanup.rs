@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Parser as _;
 use common::{MixedRunner, TestRepo};
+use progenes_cli::cmd::interactive::NoUi;
 use progenes_cli::config::Config;
 use progenes_cli::execute::{ActionOutcome, Event, Report, execute};
 use progenes_cli::model::risk::{Confirmation, Risk, RiskSet};
@@ -17,7 +18,7 @@ use progenes_cli::sys::exec::Output;
 use progenes_cli::sys::gh::PrLookup;
 use progenes_cli::sys::git::{FileStatus, Git};
 use progenes_cli::sys::neon::Neon;
-use progenes_cli::{Cli, Context};
+use progenes_cli::{Cli, Context, Status};
 
 fn config() -> Config {
     Config::from_vars([("NEON_PROJECT_ID", "proj")])
@@ -426,7 +427,7 @@ fn run_cli(
     cwd: &Path,
     config: Config,
     argv: &[&str],
-) -> (anyhow::Result<()>, String, String) {
+) -> (anyhow::Result<Status>, String, String) {
     let cli = Cli::try_parse_from(argv).unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let result = {
@@ -436,6 +437,7 @@ fn run_cli(
             config,
             out: &mut out,
             err: &mut err,
+            ui: &mut NoUi,
         };
         progenes_cli::run_with(&cli, &mut ctx)
     };
@@ -458,7 +460,7 @@ fn worktree_cleanup_list_end_to_end() {
         Config::default(),
         &["progenes", "worktree", "cleanup", "--list"],
     );
-    result.unwrap();
+    assert_eq!(result.unwrap(), Status::Success);
     assert!(
         err.starts_with("GitHub unavailable; PR status will be unknown."),
         "{err}"
@@ -498,7 +500,11 @@ fn worktree_cleanup_list_end_to_end() {
         lines[2]
     );
     assert!(lines[2].contains("unmerged"));
-    assert!(lines[1].contains("primary"));
+    assert!(
+        lines[1].contains(" blocked "),
+        "primary shows blocked: {}",
+        lines[1]
+    );
 }
 
 #[test]
@@ -513,7 +519,7 @@ fn worktree_cleanup_json_end_to_end() {
         Config::default(),
         &["progenes", "worktree", "cleanup", "--json"],
     );
-    result.unwrap();
+    assert_eq!(result.unwrap(), Status::Success);
     assert_eq!(err, "", "warnings live in the JSON");
     let json: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(json["warnings"].as_array().unwrap().len(), 1);
@@ -531,19 +537,26 @@ fn worktree_cleanup_json_end_to_end() {
 }
 
 #[test]
-fn interactive_and_dry_run_are_not_implemented_yet() {
+fn interactive_modes_need_a_terminal() {
     let t = TestRepo::new();
     let runner = MixedRunner::new();
     for argv in [
         &["progenes", "worktree", "cleanup"][..],
         &["progenes", "worktree", "cleanup", "--dry-run"],
-        &["progenes", "db", "cleanup"],
+    ] {
+        let (result, _, _) = run_cli(&runner, &t.repo, config(), argv);
+        let msg = result.unwrap_err().to_string();
+        assert!(msg.contains("not a TTY; use --list"), "{msg}");
+    }
+    for argv in [
+        &["progenes", "db", "cleanup"][..],
         &["progenes", "db", "cleanup", "--dry-run"],
     ] {
         let (result, _, _) = run_cli(&runner, &t.repo, config(), argv);
         let msg = result.unwrap_err().to_string();
         assert!(msg.contains("not implemented yet (phase"), "{msg}");
     }
+    // Checked before the inventory: nothing ran.
     assert_eq!(runner.fake.calls().len(), 0);
 }
 
@@ -595,7 +608,7 @@ fn db_cleanup_json_end_to_end() {
         config(),
         &["progenes", "db", "cleanup", "--json"],
     );
-    result.unwrap();
+    assert_eq!(result.unwrap(), Status::Success);
     assert_eq!(err, "");
     runner.fake.assert_no_unexpected();
     let json: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -644,7 +657,7 @@ fn db_cleanup_list_end_to_end() {
         config(),
         &["progenes", "db", "cleanup", "--list"],
     );
-    result.unwrap();
+    assert_eq!(result.unwrap(), Status::Success);
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines.len(), 6, "{out}");
     assert!(lines[0].starts_with("BRANCH"));
@@ -669,7 +682,7 @@ fn db_cleanup_list_end_to_end() {
         config(),
         &["progenes", "db", "cleanup", "--list"],
     );
-    result.unwrap();
+    assert_eq!(result.unwrap(), Status::Success);
     assert!(err.starts_with("GitHub unavailable"), "{err}");
     assert!(out.lines().nth(1).unwrap().ends_with("?   no"), "{out}");
 }

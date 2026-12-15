@@ -1,6 +1,7 @@
 //! Command-line surface (clap derive) and command handlers.
 
 pub mod db;
+pub mod interactive;
 pub mod worktree;
 
 use std::io::Write;
@@ -10,6 +11,7 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::config::Config;
 use crate::sys::exec::Runner;
+use interactive::UiProvider;
 
 /// Worktree and Neon database tooling for Progenes projects.
 #[derive(Debug, Parser)]
@@ -66,6 +68,36 @@ pub struct Context<'a> {
     pub out: &'a mut dyn Write,
     /// Standard error (warnings).
     pub err: &'a mut dyn Write,
+    /// Opens the full-screen UI of interactive commands
+    /// ([`interactive::RealUiProvider`], [`interactive::NoUi`] or
+    /// [`interactive::ScriptedUi`] in tests).
+    pub ui: &'a mut dyn UiProvider,
+}
+
+/// How a command ended, when it did not fail outright.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    /// Done, or cancelled by the user (`q`, `Esc`, answer "no").
+    Success,
+    /// At least one item failed (the summary is already printed).
+    Failed,
+    /// Stopped by a signal, or Ctrl-C in the TUI (`SIGINT`).
+    Interrupted(i32),
+}
+
+impl Status {
+    /// Process exit code: 0, 1, or 128 + the signal number
+    /// (130 SIGINT, 143 SIGTERM, 129 SIGHUP).
+    #[must_use]
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Success => 0,
+            Self::Failed => 1,
+            Self::Interrupted(signal) => {
+                u8::try_from(128 + signal.clamp(0, 127)).unwrap_or(u8::MAX)
+            }
+        }
+    }
 }
 
 /// Runs a top-level command.
@@ -73,7 +105,7 @@ pub struct Context<'a> {
 /// # Errors
 ///
 /// Returns the handler's error.
-pub fn run(command: &Command, ctx: &mut Context<'_>) -> anyhow::Result<()> {
+pub fn run(command: &Command, ctx: &mut Context<'_>) -> anyhow::Result<Status> {
     match command {
         Command::Worktree(cmd) => worktree::run(cmd, ctx),
         Command::Db(cmd) => db::run(cmd, ctx),

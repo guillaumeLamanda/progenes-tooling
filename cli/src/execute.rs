@@ -86,6 +86,30 @@ pub struct Report {
     pub removed: usize,
     pub failed: usize,
     pub details: Vec<ItemReport>,
+    /// Items not started because [`execute_until`]'s `stop` returned `true`.
+    pub not_run: usize,
+}
+
+impl Report {
+    /// `DeleteBranch` actions that succeeded.
+    #[must_use]
+    pub fn branches_deleted(&self) -> usize {
+        self.count_done(|a| matches!(a, Action::DeleteBranch { .. }))
+    }
+
+    /// `DeleteNeonBranch` actions that succeeded.
+    #[must_use]
+    pub fn neon_deleted(&self) -> usize {
+        self.count_done(|a| matches!(a, Action::DeleteNeonBranch { .. }))
+    }
+
+    fn count_done(&self, pred: impl Fn(&Action) -> bool) -> usize {
+        self.details
+            .iter()
+            .flat_map(|d| &d.actions)
+            .filter(|(a, o)| pred(a) && *o == ActionOutcome::Done)
+            .count()
+    }
 }
 
 /// Re-reads the worktree of `item` and refuses when it is gone, its HEAD or
@@ -166,9 +190,28 @@ pub fn execute(
     project_id: Option<&str>,
     reporter: &mut dyn FnMut(Event),
 ) -> Report {
+    execute_until(plan, git, neon, project_id, reporter, &mut || false)
+}
+
+/// [`execute`], asking `stop` before each item: once it returns `true`, the
+/// remaining items are not started and counted in [`Report::not_run`]. An item
+/// already started always runs to its end (worktree, branch, Neon branch stay
+/// consistent). Used for SIGINT/SIGTERM/SIGHUP and Ctrl-C while executing.
+pub fn execute_until(
+    plan: &Plan,
+    git: &Git<'_>,
+    neon: &Neon<'_>,
+    project_id: Option<&str>,
+    reporter: &mut dyn FnMut(Event),
+    stop: &mut dyn FnMut() -> bool,
+) -> Report {
     let primary = git.at_primary();
     let mut report = Report::default();
-    for item in &plan.items {
+    for (index, item) in plan.items.iter().enumerate() {
+        if stop() {
+            report.not_run = plan.items.len() - index;
+            break;
+        }
         let id = item.row.id;
         reporter(Event::ItemStarted {
             id,

@@ -407,7 +407,7 @@ fn help_and_detail_toggles() {
 }
 
 #[test]
-fn done_mode_quits_on_q() {
+fn done_mode_quits_on_any_key_but_scrolling() {
     let mut app = app();
     app.start_running("Removing");
     app.push_log(Line::raw("removed a"));
@@ -415,7 +415,9 @@ fn done_mode_quits_on_q() {
     app.finish("1 removed, 0 failed");
     assert_eq!(app.log().len(), 1);
     assert_eq!(app.handle_key(key(KeyCode::Up)), Effect::Continue);
+    assert_eq!(app.handle_key(ch('j')), Effect::Continue);
     assert_eq!(app.handle_key(key(KeyCode::Enter)), Effect::Quit);
+    assert_eq!(app.handle_key(ch('x')), Effect::Quit);
 }
 
 // ---- rendering ---------------------------------------------------------

@@ -9,7 +9,7 @@ pub mod plan;
 pub mod sys;
 pub mod tui;
 
-pub use cmd::{Cli, Context};
+pub use cmd::{Cli, Context, Status};
 
 use anyhow::Context as _;
 
@@ -20,7 +20,7 @@ use anyhow::Context as _;
 /// # Errors
 ///
 /// Returns the handler's error; the binary prints it and exits with code 1.
-pub fn run(cli: &Cli) -> anyhow::Result<()> {
+pub fn run(cli: &Cli) -> anyhow::Result<Status> {
     let cwd = std::env::current_dir().context("cannot read the current directory")?;
     let mut out = std::io::stdout().lock();
     let mut err = std::io::stderr().lock();
@@ -30,6 +30,7 @@ pub fn run(cli: &Cli) -> anyhow::Result<()> {
         config: config::Config::from_env(),
         out: &mut out,
         err: &mut err,
+        ui: &mut cmd::interactive::RealUiProvider,
     };
     run_with(cli, &mut ctx)
 }
@@ -39,6 +40,6 @@ pub fn run(cli: &Cli) -> anyhow::Result<()> {
 /// # Errors
 ///
 /// Returns the handler's error.
-pub fn run_with(cli: &Cli, ctx: &mut Context<'_>) -> anyhow::Result<()> {
+pub fn run_with(cli: &Cli, ctx: &mut Context<'_>) -> anyhow::Result<Status> {
     cmd::run(&cli.command, ctx)
 }

@@ -8,7 +8,7 @@
 //!   │ o ──▶ Options ──Enter (apply) / Esc (discard)──▶ Browse
 //!   │ ? ──▶ Help ──any key──▶ Browse
 //!   │ Enter ──▶ Confirm ──cancel──▶ Browse
-//!   │                    └─confirm──▶ Running ──finish()──▶ Done ──q/Enter/Esc──▶ Effect::Quit
+//!   │                    └─confirm──▶ Running ──finish()──▶ Done ──any key but ↑↓kj──▶ Effect::Quit
 //!   └ q / Esc (empty filter) / Ctrl-C anywhere ──▶ Effect::Quit
 //! ```
 //!
@@ -115,7 +115,7 @@ pub enum Mode {
     Confirm(ConfirmDialog),
     /// The caller is executing; keys are ignored (Ctrl-C excepted).
     Running,
-    /// Execution finished; any of q/Enter/Esc quits.
+    /// Execution finished; ↑↓/k/j scroll the log, any other key quits.
     Done,
 }
 
@@ -401,16 +401,13 @@ impl<S: Screen> App<S> {
 
     fn done_key(&mut self, key: KeyEvent) -> (Mode, Effect) {
         match key.code {
-            KeyCode::Char('q') | KeyCode::Enter | KeyCode::Esc => {
-                return (Mode::Done, Effect::Quit);
-            }
             KeyCode::Up | KeyCode::Char('k') => {
                 self.log_scroll = (self.log_scroll + 1).min(self.log.len().saturating_sub(1));
             }
             KeyCode::Down | KeyCode::Char('j') => {
                 self.log_scroll = self.log_scroll.saturating_sub(1);
             }
-            _ => {}
+            _ => return (Mode::Done, Effect::Quit),
         }
         (Mode::Done, Effect::Continue)
     }
@@ -573,7 +570,7 @@ impl<S: Screen> App<S> {
                 }
             },
             Mode::Running => vec![("", "running…")],
-            Mode::Done => vec![("q/Enter", "exit"), ("↑↓", "scroll")],
+            Mode::Done => vec![("any key", "exit"), ("↑↓", "scroll")],
         }
     }
 

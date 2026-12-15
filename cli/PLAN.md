@@ -143,7 +143,7 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - Dialogue de confirmation : `y/N` ou saisie exacte d'une phrase ; options cochables par ligne.
   - Critère : snapshots `insta` (80 et 160 colonnes, noms de branche de 60 caractères) + tests de transitions d'état.
 
-- [ ] **Phase 5 — `worktree cleanup` complet**
+- [x] **Phase 5 — `worktree cleanup` complet**
   - App : inventaire → table → sélection + options (branche locale ☑, Neon ☑) → revue du plan → confirmation → exécution avec progression.
   - `--dry-run` affiche le plan sans exécuter. Annulation (Esc/q/Ctrl-C) restaure le terminal.
   - Critère : tests d'intégration du flux via l'état `App` sur dépôt temporaire (dirty, locked, prunable, current retirés) ; essai manuel.
@@ -382,3 +382,56 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
     SIGTERM/SIGHUP restent à traiter en phase 5 (le `Drop` du garde restaure le terminal sur retour normal ou panique, pas
     sur signal). La barre d'aide coupe les indices qui ne tiennent pas (les extras d'écran passent après `q quit`).
     Les séquences emoji ZWJ peuvent différer d'une colonne entre `unicode-width` et le terminal.
+- 2026-12-15 — Phase 5 terminée. `src/cmd/interactive.rs` (session TUI injectable + signaux), `src/cmd/worktree/screen.rs`
+  (+ `screen_tests.rs`, 15 tests dont 6 snapshots `insta` dans `src/cmd/worktree/snapshots/`), `cleanup.rs` réécrit,
+  `tests/worktree_tui.rs` (8 tests de flux sur dépôts réels pilotés au clavier). Dépendance `signal-hook` 0.3.18 (déjà dans
+  le lock via crossterm, pas de 2ᵉ version). 143 tests unitaires, 29 d'intégration.
+  - Codes de sortie : `run`/`run_with`/handlers rendent `anyhow::Result<cmd::Status>` ; `Status { Success, Failed,
+    Interrupted(signal) }`, `code()` = 0 / 1 / 128 + signal ; `main` fait `ExitCode::from(status.code())`, `Err` → 1.
+    Annulation (q, Esc, réponse non) = 0 ; Ctrl-C dans le TUI = 130 ; au moins un item en échec = 1 ; SIGTERM 143, SIGHUP 129.
+  - Injection : `Context` gagne `ui: &mut dyn UiProvider` (`check()` avant l'inventaire, `open() -> Box<dyn Ui>`).
+    `Ui { draw(&mut dyn FnMut(&mut Frame)), next_input() -> Input { Key, Resize, Signal }, poll_interrupt() }`.
+    Implémentations publiques : `RealUiProvider` (`lib::run`), `NoUi` (pas de TTY : message « … not a TTY; use --list or
+    --json instead »), `ScriptedUi` (`TestBackend`, file d'entrées `key/repeat/text/ctrl_c/signal`, `signal_on_poll(n, sig)`,
+    `frames` texte de chaque rendu, `opened`, `remaining`). Boucles génériques `browse(ui, app) -> BrowseEnd { Quit,
+    Interrupted, Confirmed(ids) }` et `wait_done(ui, app)`, réutilisables telles quelles par `db cleanup`.
+  - Signaux : à l'ouverture de `RealUi`, `signal-hook` enregistre SIGINT/SIGTERM/SIGHUP → numéro stocké dans un
+    `AtomicUsize` (aucun `unsafe` chez nous). En navigation, `next_input` sonde crossterm toutes les 100 ms et rend
+    `Input::Signal` ; Ctrl-C (une touche en mode brut) est traité par `browse` comme SIGINT. Pendant l'exécution,
+    `poll_interrupt` (signal stocké ou Ctrl-C tapé, autres touches jetées) est appelé avant le premier item et après chaque
+    `Event` ; `execute::execute_until(…, stop)` (ajout, `execute` délègue avec `|| false`) consulte `stop` **avant chaque
+    item** : l'item en cours finit entièrement (worktree, branche, Neon restent cohérents), les suivants sont comptés dans
+    `Report::not_run`. Puis terminal restauré (drop du `Ui` → `TerminalGuard`), journal + « Interrupted: … » sur stdout, code
+    128 + signal. Un **second** signal pendant que le TUI est ouvert sort immédiatement (`register_conditional_shutdown`,
+    échappatoire si un sous-processus bloque ; le terminal peut alors rester en mode brut). Gestionnaires retirés à la
+    fermeture : hors TUI (inventaire, impression), comportement par défaut.
+  - Écran : `TableRow` implémenté directement sur `WorktreeRow` ; cellules = `output::worktree_cells` (même texte que
+    `--list`), RISK coloré par `risk_style` (gravité max : safe vert, unmerged/default jaune, dirty/locked/current rouge,
+    prunable dim ; `NO_COLOR` via `Theme`). RISK du primaire = `blocked` **dans les deux sorties** (`output::risk_cell`),
+    `selectable()` → « primary checkout cannot be removed ». Colonnes : les `min` décident (BRANCH 18, FILES 10, AHEAD 7,
+    PR 4, STATE 7, RISK 15, NEON 5, LAST COMMIT 11, PATH 10 grow) → à 80 colonnes PATH, LAST COMMIT, NEON masquées ;
+    à 160 (table à 62 %) seul PATH l'est (il est dans le détail).
+  - Options (`o`) : « Delete local branch » / « Delete Neon branch », cochées par défaut, désactivées avec raison (détachée,
+    branche par défaut, extraite dans un autre worktree, Neon non configuré / inconnu / absent / par défaut ou protégée).
+    Stockées par id (`RowOptions`) ; un item désactivé garde `true` pour que `build_plan` reste l'unique autorité et
+    affiche la raison (« keep Neon branch: … ») dans la revue.
+  - Revue : `review_lines(&Plan)` (aussi texte du `--dry-run`) : en tête l'union des risques et les avertissements à voir
+    sans défiler (worktree courant → shell dans un dossier supprimé ; nombre de fichiers perdus), puis par item ses actions
+    en commandes exactes (`git worktree remove --force --force …`, `git branch -D …` + raison), les suppressions gardées, chaque
+    risque avec ce qu'il implique et ≤ 5 fichiers. Le `Plan` est gardé dans l'écran ; sur `Confirmed(ids)` le handler
+    vérifie que les ids du plan = sélection puis exécute **ce** plan.
+  - Exécution : `Mode::Running`, journal (`event_lines` : ▸ chemin, ✓ action, ✗ action + erreur sur ses lignes, - sautée),
+    statut « Running: <commande> », puis `Done` titré par `summary` (`N removed, M failed · local branches deleted: X ·
+    Neon branches deleted: Y [· K not run (interrupted)]`, `Report::{branches_deleted, neon_deleted}` ajoutés). Toute
+    touche sauf ↑↓/k/j quitte `Done` (petit changement générique de `tui::app`, snapshot de phase 4 mis à jour). Le journal
+    et le résumé sont réimprimés sur stdout après restauration. `--dry-run` : même TUI (titre « (dry run) »), à la
+    confirmation le terminal est restauré et le plan imprimé (« Dry run: nothing was changed. »), code 0. Sans TTY,
+    interactif et `--dry-run` échouent **avant** l'inventaire. Aucun worktree hors primaire → « No worktree to remove. ».
+  - Écarts au brief : tests d'écran dans `screen_tests.rs` (`#[path]`) ; `Report` gagne `not_run` ; `execute_until` ajouté
+    (sémantique de `execute` inchangée).
+  - Points ouverts pour la phase 6 : réutiliser `cmd::interactive` (`browse`, `wait_done`, `ScriptedUi`, signaux) et le
+    schéma du handler (check TTY → inventaire → `App` → plan gardé → exécution avec `poll_interrupt` entre les éléments →
+    `Done` → résumé stdout → `Status`). Il faudra un `stop` équivalent dans l'exécuteur Neon. `run_plan`/`interactive` sont
+    encore propres au worktree : à généraliser si `db cleanup` reproduit le même flux. Un échec de rendu pendant la
+    navigation (terminal fermé avant que SIGHUP soit lu) sort en erreur (code 1) plutôt que 129. Essai manuel du mode
+    interactif non fait sur un vrai terminal (seulement `--list` sur ce dépôt et les tests `ScriptedUi`).

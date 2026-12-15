@@ -5,7 +5,7 @@ pub mod cleanup;
 use anyhow::bail;
 use clap::Subcommand;
 
-use super::{Context, ListFormat, ListOrDryRun};
+use super::{Context, ListFormat, ListOrDryRun, Status};
 
 #[derive(Debug, Subcommand)]
 pub enum DbCommand {
@@ -28,7 +28,7 @@ pub enum DbCommand {
 /// # Errors
 ///
 /// Returns the handler's error; unimplemented subcommands fail.
-pub fn run(command: &DbCommand, ctx: &mut Context<'_>) -> anyhow::Result<()> {
+pub fn run(command: &DbCommand, ctx: &mut Context<'_>) -> anyhow::Result<Status> {
     match command {
         DbCommand::Sync => bail!("db sync: not implemented yet"),
         DbCommand::Status => bail!("db status: not implemented yet"),

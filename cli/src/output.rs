@@ -100,6 +100,17 @@ pub const WORKTREE_HEADERS: [&str; 9] = [
     "PATH",
 ];
 
+/// RISK cell: `blocked` for the main checkout (never removable), else the
+/// risk label (`safe`, `unmerged,dirty`…). Same text in `--list` and the TUI.
+#[must_use]
+pub fn risk_cell(row: &WorktreeRow) -> String {
+    if row.is_primary {
+        "blocked".to_owned()
+    } else {
+        row.risks.label()
+    }
+}
+
 /// The cells of one worktree row, in [`WORKTREE_HEADERS`] order.
 #[must_use]
 pub fn worktree_cells(row: &WorktreeRow) -> Vec<String> {
@@ -142,7 +153,7 @@ pub fn worktree_cells(row: &WorktreeRow) -> Vec<String> {
         ahead_behind,
         pr_number(&row.pr),
         state,
-        row.risks.label(),
+        risk_cell(row),
         neon,
         last_commit,
         row.path.to_string_lossy().into_owned(),

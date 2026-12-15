@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, bail};
 
-use crate::cmd::{Context, ListOrDryRun};
+use crate::cmd::{Context, ListOrDryRun, Status};
 use crate::model::neon_branch::scan_neon_branches;
 use crate::output::{neon_table, write_warnings};
 
@@ -12,7 +12,7 @@ use crate::output::{neon_table, write_warnings};
 ///
 /// When `NEON_PROJECT_ID` is missing, Neon cannot list branches, output
 /// fails, or the mode is not implemented yet.
-pub fn run(opts: &ListOrDryRun, ctx: &mut Context<'_>) -> anyhow::Result<()> {
+pub fn run(opts: &ListOrDryRun, ctx: &mut Context<'_>) -> anyhow::Result<Status> {
     if opts.dry_run {
         bail!("db cleanup --dry-run: not implemented yet (phase 6)");
     }
@@ -31,5 +31,5 @@ pub fn run(opts: &ListOrDryRun, ctx: &mut Context<'_>) -> anyhow::Result<()> {
             ctx.out.write_all(neon_table(&inventory.rows).as_bytes())?;
         }
     }
-    Ok(())
+    Ok(Status::Success)
 }
