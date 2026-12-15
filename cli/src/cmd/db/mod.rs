@@ -1,6 +1,8 @@
 //! `progenes db …`
 
 pub mod cleanup;
+pub mod plan;
+pub mod screen;
 
 use anyhow::bail;
 use clap::Subcommand;

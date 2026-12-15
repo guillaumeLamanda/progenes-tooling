@@ -21,6 +21,7 @@
 //! hangs; the terminal may then need `reset`). Handlers are unregistered when
 //! the UI is dropped, so default signal behaviour applies outside the TUI.
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::io::Write;
 use std::sync::Arc;
@@ -30,14 +31,18 @@ use std::time::Duration;
 use anyhow::{Context as _, bail};
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::Line;
 use ratatui::{Frame, Terminal};
 use signal_hook::SigId;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
+use super::Status;
 use crate::sys::exec::Runner;
 use crate::tui::app::{App, Effect, Screen};
 use crate::tui::keymap::Keymap;
 use crate::tui::terminal::{TerminalGuard, ensure_tty};
+use crate::tui::theme::Theme;
 
 /// One input of the UI loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -484,6 +489,145 @@ pub fn wait_done<S: Screen>(ui: &mut dyn Ui, app: &mut App<S>) -> anyhow::Result
             }
         }
     }
+}
+
+// ---- shared handler pieces -----------------------------------------------
+
+/// Theme from the environment (`NO_COLOR`).
+#[must_use]
+pub fn theme_from_env() -> Theme {
+    Theme::new(!Theme::no_color_requested(
+        std::env::var_os("NO_COLOR").as_deref(),
+    ))
+}
+
+/// `App::new` with the layout of `keymap` and the inventory `warnings`
+/// (joined with ` · `) in the status line.
+pub fn new_app<S: Screen>(
+    screen: S,
+    rows: Vec<S::Row>,
+    theme: Theme,
+    keymap: Keymap,
+    warnings: &[String],
+) -> App<S> {
+    let mut app = App::new(screen, rows, theme).with_keymap(keymap);
+    if !warnings.is_empty() {
+        app.set_status(warnings.join(" · "));
+    }
+    app
+}
+
+/// Progress callback handed to an executor by [`run_with_progress`]: log
+/// lines, and an optional status line (e.g. `Running: <command>`).
+pub type Emit<'a> = dyn FnMut(Vec<Line<'static>>, Option<String>) + 'a;
+
+/// Switches `app` to `Running` (`title`), then calls `run(emit, stop)`.
+/// `emit` logs lines, redraws and polls for an interruption (signal,
+/// Ctrl-C); `stop` tells the executor to stop **before the next item**
+/// (the item in progress finishes). `stopping` is logged once when an
+/// interruption is seen. Interruptions are also polled before `run`.
+///
+/// Draw failures are ignored: the run must not stop half-way because the
+/// terminal went away (SIGHUP stops it cleanly).
+///
+/// Returns `run`'s result and the interrupting signal, if any.
+pub fn run_with_progress<S: Screen, R>(
+    ui: &mut dyn Ui,
+    app: &mut App<S>,
+    title: String,
+    stopping: &str,
+    run: impl FnOnce(&mut Emit<'_>, &dyn Fn() -> bool) -> R,
+) -> (R, Option<i32>) {
+    app.start_running(title);
+    let interrupt = Cell::new(None);
+    let poll = |ui: &mut dyn Ui, app: &mut App<S>| {
+        if interrupt.get().is_none()
+            && let Ok(Some(signal)) = ui.poll_interrupt()
+        {
+            interrupt.set(Some(signal));
+            app.push_log(Line::styled(
+                stopping.to_owned(),
+                Style::new().add_modifier(Modifier::BOLD),
+            ));
+        }
+    };
+    let _ = ui.draw(&mut |frame| app.render(frame));
+    poll(ui, app);
+    let result = {
+        let mut emit = |lines: Vec<Line<'static>>, status: Option<String>| {
+            if let Some(status) = status {
+                app.set_status(status);
+            }
+            for line in lines {
+                app.push_log(line);
+            }
+            let _ = ui.draw(&mut |frame| app.render(frame));
+            poll(ui, app);
+        };
+        let stop = || interrupt.get().is_some();
+        run(&mut emit, &stop)
+    };
+    app.set_status("");
+    (result, interrupt.get())
+}
+
+/// Ends an execution: unless `interrupted`, shows `summary` on the Done
+/// screen until a key; then closes the UI (terminal restored) and prints
+/// the log again on `out` (so it stays in the scrollback), with
+/// `Interrupted: <summary>` when interrupted.
+///
+/// Returns the signal status, else `Failed` when `failed`, else `Success`.
+///
+/// # Errors
+///
+/// Writing to `out` failed.
+pub fn finish_run<S: Screen>(
+    ui: Box<dyn Ui + '_>,
+    app: &mut App<S>,
+    summary: &str,
+    interrupted: Option<i32>,
+    failed: bool,
+    out: &mut dyn Write,
+) -> anyhow::Result<Status> {
+    let mut ui = ui;
+    let signal = if let Some(signal) = interrupted {
+        Some(signal)
+    } else {
+        app.push_log(Line::raw(""));
+        app.push_log(Line::styled(
+            summary.to_owned(),
+            Style::new().add_modifier(Modifier::BOLD),
+        ));
+        app.finish(summary.to_owned());
+        // Things were deleted: a terminal error must not hide the report.
+        wait_done(ui.as_mut(), app).ok().flatten()
+    };
+    drop(ui);
+
+    out.write_all(lines_text(app.log()).as_bytes())?;
+    if interrupted.is_some() {
+        writeln!(out, "\nInterrupted: {summary}")?;
+    } else {
+        writeln!(out)?;
+    }
+    Ok(match signal {
+        Some(signal) => Status::Interrupted(signal),
+        None if failed => Status::Failed,
+        None => Status::Success,
+    })
+}
+
+/// Lines as plain text, one per line, each ending with `\n`.
+#[must_use]
+pub fn lines_text(lines: &[Line<'_>]) -> String {
+    let mut text = String::new();
+    for line in lines {
+        for span in &line.spans {
+            text.push_str(&span.content);
+        }
+        text.push('\n');
+    }
+    text
 }
 
 #[cfg(test)]

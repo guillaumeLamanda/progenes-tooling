@@ -1,0 +1,20 @@
+---
+source: src/cmd/db/screen_tests.rs
+expression: "draw(&mut app, 80, 16).backend()"
+---
+"db cleanup · proj-123  6/6 rows · 3 selected                                    "
+"┌ 1 deleted, 2 failed ─────────────────────────────────────────────────────────┐"
+"│▸ preview/old-spike (br-0-old-spike)                                          │"
+"│  ✓ neon branches delete br-0-old-spike                                       │"
+"│▸ preview/fix/merged (br-2-merged)                                            │"
+"│  ✗ refused: br-2-merged no longer exists                                     │"
+"│▸ preview/feature/an-extremely-long-branch-name-that-keeps-going-on (br-3-long│"
+"│  ✗ neon branches delete br-3-long                                            │"
+"│      cannot delete Neon branch br-3-long: neon: boom                         │"
+"│                                                                              │"
+"│1 deleted, 2 failed                                                           │"
+"│                                                                              │"
+"│                                                                              │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                "
+"any key exit  ↑↓ j k scroll                                                     "

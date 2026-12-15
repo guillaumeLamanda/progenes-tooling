@@ -543,18 +543,12 @@ fn interactive_modes_need_a_terminal() {
     for argv in [
         &["progenes", "worktree", "cleanup"][..],
         &["progenes", "worktree", "cleanup", "--dry-run"],
-    ] {
-        let (result, _, _) = run_cli(&runner, &t.repo, config(), argv);
-        let msg = result.unwrap_err().to_string();
-        assert!(msg.contains("not a TTY; use --list"), "{msg}");
-    }
-    for argv in [
-        &["progenes", "db", "cleanup"][..],
+        &["progenes", "db", "cleanup"],
         &["progenes", "db", "cleanup", "--dry-run"],
     ] {
         let (result, _, _) = run_cli(&runner, &t.repo, config(), argv);
         let msg = result.unwrap_err().to_string();
-        assert!(msg.contains("not implemented yet (phase"), "{msg}");
+        assert!(msg.contains("not a TTY; use --list"), "{msg}");
     }
     // Checked before the inventory: nothing ran.
     assert_eq!(runner.fake.calls().len(), 0);

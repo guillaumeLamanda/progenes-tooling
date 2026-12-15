@@ -11,6 +11,7 @@ use std::fmt::Write as _;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
+pub use crate::cmd::interactive::lines_text;
 use crate::execute::{Event, Report};
 use crate::model::risk::{Risk, RiskSet};
 use crate::model::worktree::{NeonLink, WorktreeInventory, WorktreeRow};
@@ -473,19 +474,6 @@ fn review_header(plan: &Plan) -> Vec<Line<'static>> {
 #[must_use]
 pub fn plan_text(plan: &Plan) -> String {
     lines_text(&review_lines(plan))
-}
-
-/// Lines as plain text, one per line, each ending with `\n`.
-#[must_use]
-pub fn lines_text(lines: &[Line<'_>]) -> String {
-    let mut text = String::new();
-    for line in lines {
-        for span in &line.spans {
-            text.push_str(&span.content);
-        }
-        text.push('\n');
-    }
-    text
 }
 
 /// Progress lines for `event` (none for some events).

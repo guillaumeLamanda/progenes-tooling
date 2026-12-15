@@ -598,7 +598,20 @@ impl<S: Screen> App<S> {
                     ("q", "quit"),
                     (self.keymap.move_keys(), "move"),
                 ];
-                keys.extend(self.screen.help());
+                // A screen key that overrides a default one (`on_key` runs
+                // first) takes its place, and the screen's other keys follow
+                // it; otherwise they go after the move keys.
+                let mut at = keys.len();
+                let mut extras = Vec::new();
+                for (key, description) in self.screen.help() {
+                    if let Some(i) = keys.iter().position(|(k, _)| *k == key) {
+                        keys[i] = (key, description);
+                        at = i + 1;
+                    } else {
+                        extras.push((key, description));
+                    }
+                }
+                keys.splice(at..at, extras);
                 keys.push(("n", "none"));
                 keys
             }
@@ -652,9 +665,12 @@ impl<S: Screen> App<S> {
     }
 
     fn render_help_popup(&self, area: Rect, buf: &mut Buffer) {
+        // Screen keys override the default ones with the same key.
+        let screen = self.screen.help();
         let keys: Vec<(&str, &str)> = browse_keys(self.keymap)
             .into_iter()
-            .chain(self.screen.help())
+            .filter(|(key, _)| screen.iter().all(|(k, _)| k != key))
+            .chain(screen.iter().copied())
             .collect();
         let key_width = keys
             .iter()

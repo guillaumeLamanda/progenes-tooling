@@ -67,6 +67,11 @@ Les tâches mise restent (mêmes noms, mêmes alias) et deviennent des relais ve
 - Statut illisible = `dirty`, sauf pour un worktree `prunable` (dossier absent, rien à perdre).
 - La branche locale par défaut (`main`, `master`, branche par défaut du dépôt) n'est **jamais** supprimée, ni sa branche
   Neon. La branche Neon suit les mêmes refus que la branche locale (détachée, par défaut, extraite ailleurs).
+- `db cleanup` (phase 6) : confirmation `y` si **chaque** branche retenue est orpheline, ou archivée sans lien local
+  (ni branche git locale, ni worktree, ni PR ouverte) ; sinon taper `delete in use` : au moins une branche a une branche git
+  locale, un worktree ou une PR ouverte (ou des liens invérifiables sur une branche non archivée : PR inconnue, git
+  illisible). Juste avant la première suppression, la liste Neon est relue : une branche dont l'ID a disparu ou devenue
+  par défaut/protégée est refusée (les autres continuent) ; liste illisible → tout est refusé.
 
 ## Architecture
 
@@ -152,7 +157,7 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - `--dry-run` affiche le plan sans exécuter. Annulation (Esc/q/Ctrl-C) restaure le terminal.
   - Critère : tests d'intégration du flux via l'état `App` sur dépôt temporaire (dirty, locked, prunable, current retirés) ; essai manuel.
 
-- [ ] **Phase 6 — `db cleanup` complet**
+- [x] **Phase 6 — `db cleanup` complet**
   - Même squelette, colonnes croisées, raccourcis orphelines/archivées, suppression par ID.
   - Critère : tests avec `FakeRunner` (parité avec `tests/db-cleanup.sh`) ; essai manuel en `--dry-run`.
 
@@ -458,3 +463,42 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
     « Layout: bépo (PROGENES_KEYMAP=qwerty overrides) ». Barre : `j k move` / `s r move` en navigation (après `q quit`, donc
     `n none` tombe à 80 colonnes dans `worktree cleanup`), `↑↓ j k move` en options, `↑↓ j k scroll` en Done. `BROWSE_KEYS`
     (const) remplacé par `browse_keys(Keymap)`. Snapshots mis à jour (barres d'aide, popup) + `snapshot_help_bepo_80`.
+- 2026-12-15 — Phase 6 terminée. `src/cmd/db/{plan,screen}.rs` (+ `screen_tests.rs`, 12 tests dont 5 snapshots dans
+  `src/cmd/db/snapshots/`), `cleanup.rs` réécrit, `tests/db_tui.rs` (9 tests de flux `ScriptedUi` + `MixedRunner`) ;
+  `tests/cleanup.rs::interactive_modes_need_a_terminal` couvre maintenant aussi `db cleanup` (message TTY au lieu de
+  « not implemented »). 4 tests dans `plan.rs` ; 172 tests unitaires, 39 d’intégration.
+  - Pièces partagées extraites dans `cmd::interactive` (le flux `worktree cleanup` est inchangé, ses tests aussi) :
+    `theme_from_env()` (`NO_COLOR`), `new_app(screen, rows, theme, keymap, warnings)`, `run_with_progress(ui, app, titre,
+    message d'arrêt, |emit, stop| …) -> (R, Option<signal>)` (mode `Running`, `emit(lignes, statut)` journalise, redessine
+    et sonde `poll_interrupt` ; `stop` lu par l'exécuteur avant chaque élément), `finish_run(ui, app, résumé, interrompu,
+    échec, out) -> Status` (Done + `wait_done`, restauration, journal réimprimé, « Interrupted: … », code), `lines_text`
+    (déplacé depuis `worktree::screen`, réexporté là-bas). `worktree::cleanup::run_plan` supprimé au profit de ces fonctions.
+  - `tui::app` (petit écart au périmètre, générique) : une touche de `Screen::help()` identique à une touche par défaut la
+    **remplace** dans la barre d'aide (à sa place, les autres touches de l'écran suivent) et dans la popup `?`. Sans effet
+    pour `worktree cleanup` (pas d'aide d'écran). Pour `db cleanup`, `o options` devient `o orphans`, suivi de `A archived`.
+  - `cmd::db::plan` : `NeonPlan { rows (copies à la revue), confirmation }`, `confirmation(&rows)` (règle ci-dessus,
+    `IN_USE_PHRASE`), `in_use(row)`, `row_warnings(row)` (« local git branch X still exists », « worktree Y still uses it »,
+    « PR #N is open », « PR status unknown … », « local git branches unknown … »). `execute(&plan, &neon, project, rapport,
+    stop) -> NeonReport { deleted, failed, not_run }` : une relecture `neon branches list`, puis `delete_by_id` par élément ;
+    `NeonEvent { Started, Refused, Deleted, Failed }`. Refus et échecs comptent dans `failed` → code 1. `execute.rs` intact.
+  - Écran `DbScreen` : `TableRow` sur `NeonBranchRow` (texte = `output::neon_cells`, toutes lignes sélectionnables),
+    STATE archivé jaune atténué, ORPHAN `yes` vert, GIT BRANCH / WORKTREE / PR ouverte en jaune. Colonnes : BRANCH 20–48 (9),
+    STATE 8–10 (9), UPDATED 10 (5), GIT BRANCH 10–32 (4), WORKTREE 10 grow (1), PR 10–12 (6), ORPHAN 6 (9) → à 80 colonnes
+    seule WORKTREE est masquée (dans le détail). Détail : nom, id, état, créée/màj, parent, branche git, worktree, PR (n°,
+    état, URL), raison orpheline / non orpheline. `on_key` : `o` orphelines visibles, `A` archivées visibles
+    (`select_visible_where`, Ctrl/Alt ignorés), statut « N more … selected ». Revue : compte (orphelines, archivées, en
+    usage), avertissement en rouge si une branche est en usage, puis par branche nom, `[état]`, `orphan`, la commande
+    `neon branches delete <id>` et les ⚠.
+  - Handler : `--list`/`--json` inchangés ; sinon `require_neon_project` (erreur existante) **puis** TTY (message commun),
+    inventaire, « No deletable branches found. » sans ouvrir le TUI si vide, puis même squelette que `worktree cleanup`
+    (contrôle ids du plan = sélection, `--dry-run` → « Dry run: nothing was changed. Planned actions: » + revue, code 0).
+    Résumé : `N deleted, M failed` (+ `· K not run (interrupted)`).
+  - Décisions locales : branche archivée avec PR inconnue → `y` (archivée sans lien local) ; branche non archivée avec PR
+    inconnue ou git illisible → phrase (lecture prudente : ni orpheline ni archivée). La relecture Neon se fait **une fois**
+    avant la boucle (pas avant chaque suppression). À 80 colonnes la barre d'aide perd `q quit` (remplacé par
+    `o orphans  A archived`) ; `?` liste tout. Le texte ORPHAN reste `yes`/`no` comme `--list`.
+  - Vérifié à la main : `db cleanup --list` sans `NEON_PROJECT_ID` → « NEON_PROJECT_ID not set in mise.toml », code 1.
+    Mode interactif non lancé pour de vrai (il supprimerait des branches Neon réelles).
+  - Points ouverts pour la phase 7 : `db delete`/`db reset` peuvent réutiliser `Neon::delete_by_id` et la règle de refus
+    (`is_deletable`) ; `cmd::interactive` n'est utile qu'aux commandes TUI. Essai manuel en `--dry-run` sur un vrai
+    projet Neon (critère du plan) à faire par l'utilisateur.
