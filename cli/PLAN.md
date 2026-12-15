@@ -204,7 +204,7 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
   - Reprise Neon sur verrou (423/`locked`, 1-2-4-8 s) partagée avec `db cleanup`. Exécution affichée en tableau d'état
     (une ligne par worktree) au lieu du journal défilant ; rapport final imprimé dans l'ordre du plan.
 
-- [ ] **Phase 7 — `db sync/status/list/delete/reset`**
+- [x] **Phase 7 — `db sync/status/list/delete/reset`**
   - `envfile.rs` : remplace `KEY=...` en place ou ajoute, garde commentaires et ordre, écriture atomique (tempfile + rename) ; crée depuis `.env` si absent.
   - Parsing d'URL via `url` (mots de passe encodés, `sslmode=require` ajouté si absent), mêmes 12 clés que le script actuel.
   - `reset` : supprime si existe puis sync, sans repasser par `mise run`. `list` : tableau lisible + `--json`.
@@ -622,3 +622,22 @@ Vérification commune à chaque phase : `mise run ci` vert (inclut `cargo fmt --
     avertissement en code 0 ; TOML invalide ou `ceiling_paths` non tableau refusé sans modifier le fichier.
   - Points ouverts pour la phase 9 : `tests/worktree-ceiling.sh` attend encore le refus du multi-ligne (à supprimer avec le
     script) ; `setup` appelle le plafond : son relais doit tolérer l'absence de dépôt (ignorer le code 1 ou tester avant).
+- 2026-12-15 — Phase 7 terminée. `src/envfile.rs`, `src/cmd/db/{sync,status,list,delete,reset}.rs`, `tests/db_commands.rs`
+  (20 tests de flux sur `FakeRunner`) ; 199 tests unitaires, 65 d'intégration. Dépendances `url` 2.5.9, `percent-encoding`
+  2.3.2 ; `tempfile` passe en dépendance normale.
+  - Contrat commun (`cmd/db/mod.rs`) : `ActionArgs { dry_run, json }` (combinables) pour `sync`/`delete`/`reset`, `ListFormat`
+    pour `status`/`list`. `Failure { kind, error }` + `KindExt::kind("…")` ; `finish(ctx, json, result, human, status)` : sous
+    `--json`, un seul document sur stdout (rapport, ou `{"error": {"kind", "message"}}`, code 1). Kinds : `config`, `git`,
+    `detached_head`, `refused`, `not_found`, `neon`, `vercel`, `connection_string`, `env_file`, `output`. Progression sur
+    stderr. Aucune invite. `after_long_help` posé sur les 5 commandes.
+  - Production = `main` ou `origin/HEAD` (pas de `gh`) : `sync` y fait `vc env pull`, `status` dit « Vercel production »,
+    `delete`/`reset` refusent. HEAD détachée → `detached_head`.
+  - `envfile` : remplace toutes les lignes `KEY=`/`export KEY=` (garde `export ` et CRLF), ajoute les absentes dans l'ordre ;
+    `"v"`, ou `'v'` si `" $ \ \``; `'` + l'un d'eux ou saut de ligne → refus. Temporaire + rename, permissions copiées,
+    lien symbolique suivi.
+  - `sync` : 12 clés, `parse_connection` via `url` (décodage, jamais d'URL dans les erreurs), `sslmode=require` ajouté en
+    paramètre si absent ; création retentée sur 423 ; `--dry-run` ne lit ni connection string ni n'écrit. Aucun secret en sortie.
+    `reset` = `delete::target` + suppression par ID (reprise 423) + `sync` ; `delete` d'une branche absente → `not_found`.
+    `list` : `BRANCH ID STATE FLAGS PARENT CREATED UPDATED`, JSON `{project_id, branches}`.
+  - Points ouverts : `sync` sur une branche par défaut ≠ `main` tire Vercel (bash : `main` seulement) ; refus/introuvable en
+    code 1 ; `Failure`/`finish` à remonter en global en 7b ; pas d'essai réel Neon/Vercel.
