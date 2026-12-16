@@ -2,7 +2,10 @@
 #MISE description="Select and remove worktrees with their local and Neon branches (deleted by default; --list, --json, --dry-run, --select)"
 #MISE interactive=true
 #MISE raw_args=true
-#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.2"}
+#USAGE mount "mise run worktree:cleanup --usage-spec"
+#USAGE complete "WORKTREE" run="git worktree list --porcelain | sed -n '1,/^$/d; s|^branch refs/heads/||p'"
+#USAGE complete "PHRASE" run="printf '%s\\n' 'remove unmerged' 'remove default' 'discard changes' 'remove locked' 'remove current'"
+#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.1.0"}
 # Relay to `progenes worktree cleanup` (cli/ in progenes-tooling). Help: mise run worktree:cleanup --help
 set -euo pipefail
 # shellcheck source=mise-tasks/_progenes.sh

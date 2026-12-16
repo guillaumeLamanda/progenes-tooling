@@ -21,7 +21,7 @@ Examples:
 
 Refused on main and the default branch. A missing Neon branch is simply created.
 Exit codes: 0 done, 1 error or refusal, 2 invalid usage (with --json: {\"error\": {...}} on stdout).
-See cli/AGENTS.md.";
+See skills/progenes/references/cli-contract.md.";
 
 /// `db reset --json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

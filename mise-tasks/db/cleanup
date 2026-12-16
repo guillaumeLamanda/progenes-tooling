@@ -3,7 +3,9 @@
 #MISE alias="db:delete-archived"
 #MISE interactive=true
 #MISE raw_args=true
-#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.2"}
+#USAGE mount "mise run db:cleanup --usage-spec"
+#USAGE complete "PHRASE" run="echo 'delete in use'"
+#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.1.0"}
 # Relay to `progenes db cleanup` (cli/ in progenes-tooling). Help: mise run db:cleanup --help
 set -euo pipefail
 # shellcheck source=mise-tasks/_progenes.sh

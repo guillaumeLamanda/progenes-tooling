@@ -73,6 +73,17 @@
         "git::https://github\\.com/(?<depName>[^/]+/[^/]+?)\\.git//[^?\"]*\\?ref=(?<currentValue>v[0-9.]+)"
       ],
       "datasourceTemplate": "github-tags"
+    },
+    {
+      "customType": "regex",
+      "description": "Agent skills declared in mise [skills] from a GitHub tag",
+      "managerFilePatterns": [
+        "/(^|/)mise(\\.[^/]+)?\\.toml$/"
+      ],
+      "matchStrings": [
+        "source\\s*=\\s*\"github:(?<depName>[^/\"]+/[^/\"]+)\"\\s*,\\s*path\\s*=\\s*\"[^\"]*\"\\s*,\\s*ref\\s*=\\s*\"(?<currentValue>v[0-9.]+)\""
+      ],
+      "datasourceTemplate": "github-tags"
     }
   ]
 }

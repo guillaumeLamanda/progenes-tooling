@@ -1,5 +1,5 @@
 //! Pieces shared by the non-interactive runs of `worktree cleanup` and
-//! `db cleanup` (agent mode, `cli/AGENTS.md`): the confirmation rule for
+//! `db cleanup` (agent mode, `skills/progenes/references/cli-contract.md`): the confirmation rule for
 //! `--yes` / `--confirm`, the no-terminal error, and the stop flag fed by
 //! signals.
 

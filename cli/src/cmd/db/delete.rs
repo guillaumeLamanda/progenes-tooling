@@ -23,7 +23,7 @@ Examples:
 
 Refused on main and the default branch. A missing Neon branch is an error.
 Exit codes: 0 done, 1 error or refusal, 2 invalid usage
-(with --json: {\"error\": {\"kind\": \"refused\"|\"not_found\"|...}} on stdout). See cli/AGENTS.md.";
+(with --json: {\"error\": {\"kind\": \"refused\"|\"not_found\"|...}} on stdout). See skills/progenes/references/cli-contract.md.";
 
 /// `db delete --json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

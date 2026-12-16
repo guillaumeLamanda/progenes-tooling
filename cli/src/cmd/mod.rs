@@ -1,6 +1,7 @@
 //! Command-line surface (clap derive) and command handlers.
 
 pub mod agent;
+pub mod completion;
 pub mod db;
 pub mod interactive;
 pub mod outcome;
@@ -30,7 +31,7 @@ With --json, stdout holds exactly one JSON document, errors included:
 Exit codes: 0 success, 1 error or at least one failed item, 2 invalid usage or missing
 confirmation, 128+N on signal N (130 Ctrl-C, 143 SIGTERM).
 
-Full contract: cli/AGENTS.md. Examples: progenes <command> <subcommand> --help.";
+Full contract: skills/progenes/references/cli-contract.md. Examples: progenes <command> <subcommand> --help.";
 
 /// Worktree and Neon database tooling for Progenes projects.
 #[derive(Debug, Parser)]
@@ -54,6 +55,9 @@ pub enum Command {
     /// Manage Neon database branches for git branches
     #[command(subcommand)]
     Db(db::DbCommand),
+    /// Print the shell completion script
+    #[command(after_long_help = completion::HELP)]
+    Completion(completion::CompletionArgs),
 }
 
 /// Output options for read-only listing commands.
@@ -157,6 +161,7 @@ impl Command {
         match self {
             Self::Worktree(cmd) => cmd.json(),
             Self::Db(cmd) => cmd.json(),
+            Self::Completion(_) => false,
         }
     }
 }
@@ -173,6 +178,7 @@ pub fn run(command: &Command, ctx: &mut Context<'_>) -> anyhow::Result<Status> {
     let result = match command {
         Command::Worktree(cmd) => worktree::run(cmd, ctx),
         Command::Db(cmd) => db::run(cmd, ctx),
+        Command::Completion(args) => completion::run(args, ctx),
     };
     match result {
         Ok(status) => Ok(status),

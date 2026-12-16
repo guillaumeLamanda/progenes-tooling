@@ -40,7 +40,7 @@ Entries: <main checkout>/.worktrees and <main checkout>/.claude/worktrees (Claud
 miserc.toml is found in $MISE_CONFIG_DIR, else $XDG_CONFIG_HOME/mise, else ~/.config/mise.
 With --json, stdout holds exactly one JSON document, errors included:
 {\"error\": {\"kind\": \"...\", \"message\": \"...\"}}. Exit codes: 0 success, 1 error, 2 invalid usage.
-See cli/AGENTS.md.")]
+See skills/progenes/references/cli-contract.md.")]
 pub struct CeilingArgs {
     /// Print the result as JSON on stdout (messages go to stderr)
     #[arg(long)]

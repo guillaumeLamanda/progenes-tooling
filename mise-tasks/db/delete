@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #MISE description="Delete current branch's Neon database"
 #MISE raw_args=true
-#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.2"}
+#USAGE mount "mise run db:delete --usage-spec"
+#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.1.0"}
 # Relay to `progenes db delete` (cli/ in progenes-tooling). Help: mise run db:delete --help
 set -euo pipefail
 # shellcheck source=mise-tasks/_progenes.sh

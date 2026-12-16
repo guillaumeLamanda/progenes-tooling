@@ -2,7 +2,8 @@
 #MISE description="Point the env file at the database for the current git branch"
 #MISE alias="db"
 #MISE raw_args=true
-#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.2"}
+#USAGE mount "mise run db:sync --usage-spec"
+#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.1.0"}
 # Relay to `progenes db sync` (cli/ in progenes-tooling). Help: mise run db:sync --help
 set -euo pipefail
 # shellcheck source=mise-tasks/_progenes.sh

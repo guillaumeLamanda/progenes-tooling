@@ -3,12 +3,23 @@ use std::process::ExitCode;
 use clap::Parser;
 use clap::error::ErrorKind;
 use progenes_cli::Cli;
+use progenes_cli::cmd::completion;
 use progenes_cli::cmd::outcome::{Failure, write_error};
 
 /// Exit codes: 0 success or cancelled, 1 error or a failed deletion, 2
 /// invalid usage or missing confirmation, 128 + signal when interrupted
 /// (130 SIGINT/Ctrl-C, 143 SIGTERM, 129 SIGHUP).
 fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if let Some(path) = completion::usage_spec_request(&args) {
+        return match completion::write_usage_spec(&path, &mut std::io::stdout()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err:#}");
+                ExitCode::from(2)
+            }
+        };
+    }
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(err) => return usage_error(&err),

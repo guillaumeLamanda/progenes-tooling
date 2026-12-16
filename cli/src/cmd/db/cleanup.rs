@@ -51,7 +51,7 @@ With --json, stdout holds exactly one JSON document, errors included:
 {\"error\": {\"kind\": \"...\", \"message\": \"...\"}}; progress goes to stderr.
 Exit codes: 0 success, 1 error or a failed deletion, 2 invalid usage, unknown ID, missing or wrong
 confirmation (kind confirmation_required, with confirmation and risks), interactive mode without
-a terminal; 130/143 interrupted. See cli/AGENTS.md.";
+a terminal; 130/143 interrupted. See skills/progenes/references/cli-contract.md.";
 
 /// Runs `db cleanup`.
 ///

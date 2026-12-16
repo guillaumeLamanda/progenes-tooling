@@ -15,7 +15,7 @@ Examples:
 On main the database is Vercel production (\"source\": \"vercel\"); any other branch,
 the default branch included, has a Neon branch.
 Read-only. Exit codes: 0, 1 on error, 2 invalid usage (with --json: {\"error\": {...}} on stdout).
-See cli/AGENTS.md.";
+See skills/progenes/references/cli-contract.md.";
 
 /// `db status --json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

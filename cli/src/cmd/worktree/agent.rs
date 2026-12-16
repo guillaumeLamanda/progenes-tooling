@@ -1,5 +1,5 @@
 //! `worktree cleanup --select …`: the TUI's selection, plan, confirmation
-//! and execution without a terminal (agent mode, `cli/AGENTS.md`).
+//! and execution without a terminal (agent mode, `skills/progenes/references/cli-contract.md`).
 //!
 //! The selection names worktrees by path or branch; the plan is
 //! [`build_plan`]'s, with the options of `--keep-branch` / `--keep-neon` for

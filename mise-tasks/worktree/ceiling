@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #MISE description="Stop worktrees under <main checkout>/.worktrees and .claude/worktrees from loading the main checkout's mise config"
 #MISE raw_args=true
-#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.2"}
+#USAGE mount "mise run worktree:ceiling --usage-spec"
+#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.1.0"}
 # Relay to `progenes worktree ceiling` (cli/ in progenes-tooling). Help: mise run worktree:ceiling --help
 set -euo pipefail
 # shellcheck source=mise-tasks/_progenes.sh

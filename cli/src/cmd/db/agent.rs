@@ -1,6 +1,6 @@
 //! `db cleanup --select/--orphans/--archived`: the TUI's selection, plan,
 //! confirmation and execution without a terminal (agent mode,
-//! `cli/AGENTS.md`).
+//! `skills/progenes/references/cli-contract.md`).
 //!
 //! The selection is by Neon branch ID (never by name) plus the rows `o` and
 //! `A` pick in the TUI; the plan and its confirmation are [`NeonPlan`]'s; the

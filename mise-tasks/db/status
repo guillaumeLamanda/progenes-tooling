@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #MISE description="Show current database branch info"
 #MISE raw_args=true
-#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.2"}
+#USAGE mount "mise run db:status --usage-spec"
+#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.1.0"}
 # Relay to `progenes db status` (cli/ in progenes-tooling). Help: mise run db:status --help
 set -euo pipefail
 # shellcheck source=mise-tasks/_progenes.sh

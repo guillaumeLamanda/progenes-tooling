@@ -30,7 +30,7 @@ Examples:
 
 On main the env file is pulled from Vercel instead (any other default branch gets a Neon branch).
 Never prompts. Exit codes: 0 done, 1 error, 2 invalid usage (with --json: {\"error\": {...}} on stdout).
-See cli/AGENTS.md.";
+See skills/progenes/references/cli-contract.md.";
 
 /// The keys written for a Neon branch: a superset of what Prisma, Drizzle
 /// and Payload projects read (extra keys are harmless). Same list and order

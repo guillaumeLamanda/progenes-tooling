@@ -1,7 +1,7 @@
 # progenes-tooling
 
 Tooling shared by progenes projects (phoenix, cybelle, croisement-kiwi-france).
-Projects pin a release tag (`v3.0.2`); Renovate bumps it.
+Projects pin a release tag (`v3.1.0`); Renovate bumps it.
 
 ## Renovate presets
 
@@ -23,7 +23,7 @@ experimental = true # required for git:: task includes
 [task_config]
 includes = [
   "mise-tasks", # only if the project has its own mise-tasks/ directory
-  "git::https://github.com/guillaumeLamanda/progenes-tooling.git//mise-tasks?ref=v3.0.2",
+  "git::https://github.com/guillaumeLamanda/progenes-tooling.git//mise-tasks?ref=v3.1.0",
 ]
 
 [env]
@@ -58,14 +58,14 @@ The tasks run `progenes`, a Rust binary built from [`cli/`](cli/) and published 
 (arm64, x86_64) and Linux (x86_64, arm64, static musl builds). Each relay declares it:
 
 ```sh
-#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.0.2"}
+#MISE tools={"github:guillaumeLamanda/progenes-tooling"="3.1.0"}
 ```
 
-so mise installs the binary of the same version as the task include (`?ref=v3.0.2`) the first
+so mise installs the binary of the same version as the task include (`?ref=v3.1.0`) the first
 time a task runs. Projects add nothing to `[tools]` for it. The archive holds only the
 `progenes` executable at its root, which mise puts on `PATH` as is: no `bin`, `bin_path` or
 `rename_exe` option is needed. To call `progenes` outside of mise tasks:
-`mise use -g github:guillaumeLamanda/progenes-tooling@3.0.2`. A relay run without the binary
+`mise use -g github:guillaumeLamanda/progenes-tooling@3.1.0`. A relay run without the binary
 on PATH exits 127 with a message (and a `progenes_not_found` JSON error under `--json`).
 
 **Install it ahead of time with `mise install --include-task-tools`** (what `setup` runs): git
@@ -160,7 +160,8 @@ or protected is refused. A locked project (HTTP 423) is retried after 1, 2, 4 an
 
 Every command also runs without a terminal, with the same safety checks: explicit selection
 instead of the TUI, `--json` for exactly one JSON document on stdout (errors included), exit
-code 2 for invalid usage or a missing confirmation. The contract is in [`cli/AGENTS.md`](cli/AGENTS.md).
+code 2 for invalid usage or a missing confirmation. The contract is in
+[`skills/progenes/references/cli-contract.md`](skills/progenes/references/cli-contract.md).
 The workflow for destructive commands:
 
 ```sh
@@ -173,6 +174,48 @@ mise run db:cleanup --orphans --yes --json
 
 Without a terminal and without `--select` (or `--orphans`/`--archived`), the cleanup tasks
 fail with exit code 2 instead of opening the TUI. mise prints its own lines on stderr only.
+
+#### Agent skill
+
+[`skills/progenes`](skills/progenes/SKILL.md) teaches coding agents (Claude Code, opencode, …)
+these tasks and the workflow above. Projects declare it in `mise.toml` (needs mise 2026.12.4):
+
+```toml
+min_version = "2026.12.4"
+
+[settings]
+experimental = true # [skills] is experimental; without it mise ignores the skill
+
+[settings.skills]
+dirs = [".agents/skills", ".claude/skills"]
+auto_sync = true
+
+[skills]
+progenes = { source = "github:guillaumeLamanda/progenes-tooling", path = "skills/progenes", ref = "v3.1.0" }
+```
+
+`mise install` (so `setup`) fetches the skill and, with `auto_sync`, links it into both
+directories; mise adds the links to `.git/info/exclude`. Run `mise install` once in each
+worktree. Keep the entry on one line: the `default.json` preset bumps its `ref` with the task
+include. A `ref` without `skills/progenes` (before v3.1.0) makes `mise install` fail.
+
+### Shell completion
+
+`mise run db:<TAB>` and `mise run worktree:<TAB>` complete flags through mise's own completion
+(`mise completion zsh`, needs a trusted project): each relay mounts the spec printed by
+`progenes <command> --usage-spec`. `worktree:cleanup --select <TAB>` offers the worktrees'
+branches; `--confirm <TAB>` offers the phrases. For the binary called directly:
+
+```sh
+progenes completion zsh > "${fpath[1]}/_progenes"   # also bash, fish, elvish, powershell
+```
+
+### Migrating to v3.1.0
+
+- Bump the include to `?ref=v3.1.0`. Optional: declare the agent skill (see Agent skill), which
+  raises `min_version` to `2026.12.4`.
+- The agent contract moved from `cli/AGENTS.md` to `skills/progenes/references/cli-contract.md`.
+- New: `progenes completion <shell>`, task completion through mise.
 
 ### Migrating to v3.0.2
 
@@ -207,9 +250,9 @@ fail with exit code 2 instead of opening the TUI. mise prints its own lines on s
 
 | | Usage |
 |---|---|
-| Delete Neon branch on PR close | `uses: guillaumeLamanda/progenes-tooling/.github/workflows/neon-cleanup.yml@v3.0.2` |
-| opencode on `/oc` comments | `uses: guillaumeLamanda/progenes-tooling/.github/workflows/opencode.yml@v3.0.2` |
-| pnpm + Node + install | `uses: guillaumeLamanda/progenes-tooling/actions/setup@v3.0.2` |
+| Delete Neon branch on PR close | `uses: guillaumeLamanda/progenes-tooling/.github/workflows/neon-cleanup.yml@v3.1.0` |
+| opencode on `/oc` comments | `uses: guillaumeLamanda/progenes-tooling/.github/workflows/opencode.yml@v3.1.0` |
+| pnpm + Node + install | `uses: guillaumeLamanda/progenes-tooling/actions/setup@v3.1.0` |
 
 Caller examples are at the top of each workflow file.
 
