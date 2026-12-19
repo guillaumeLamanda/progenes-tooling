@@ -42,4 +42,4 @@ codegen-units = 1
 strip = true
 
 [dev-dependencies]
-insta = "1.49.0"
+insta = "=1.49.0"
