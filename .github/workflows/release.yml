@@ -53,9 +53,9 @@ jobs:
           persist-credentials: false
 
       - name: Install mise and Rust
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.7
+          version: 2026.12.12
           install_args: rust
 
       - name: Add the Rust targets
@@ -120,9 +120,9 @@ jobs:
           persist-credentials: false
 
       - name: Install mise and Rust
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.7
+          version: 2026.12.12
           install_args: rust
 
       - name: Install musl tools
