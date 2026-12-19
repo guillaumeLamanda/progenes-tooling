@@ -55,7 +55,7 @@ jobs:
       - name: Install mise and Rust
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.13
+          version: 2026.12.14
           install_args: rust
 
       - name: Add the Rust targets
@@ -122,7 +122,7 @@ jobs:
       - name: Install mise and Rust
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.13
+          version: 2026.12.14
           install_args: rust
 
       - name: Install musl tools
