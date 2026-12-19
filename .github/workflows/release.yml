@@ -41,7 +41,7 @@ jobs:
   build-macos:
     name: Build (aarch64-apple-darwin, x86_64-apple-darwin)
     needs: check
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       NATIVE: aarch64-apple-darwin
