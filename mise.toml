@@ -7,7 +7,7 @@ task.source_freshness_hash_contents = true
 actionlint = "1.7.12"
 gh = "2.108.0"
 jq = "1.8.2"
-rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy,rust-analyzer" }
+rust = { version = "1.101.0", profile = "minimal", components = "rustfmt,clippy,rust-analyzer" }
 shellcheck = "0.12.0"
 
 [task_config]
