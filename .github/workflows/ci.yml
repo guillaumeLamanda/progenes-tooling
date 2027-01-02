@@ -30,7 +30,7 @@ jobs:
       - name: Install mise and tools
         uses: jdx/mise-action@bc30249b41c81d3b2b854c6d75811b645312ae9f # v5.9.1
         with:
-          version: 2026.12.23
+          version: 2027.1.1
 
       - name: Restore cargo cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
